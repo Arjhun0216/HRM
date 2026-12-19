@@ -17,7 +17,6 @@ const EVENT_TONE = {
   TEMPLATE_SKIPPED: { label: 'Biometric Template Skipped', tone: 'slate' },
   REJECTED: { label: 'Blocked Device', tone: 'red' },
   ENDPOINT_OTHER: { label: 'Other Event', tone: 'amber' },
-  HEARTBEAT: { label: 'Online Check-In', tone: 'slate' },
 };
 
 export function MachineLogsPage() {
@@ -68,6 +67,7 @@ export function MachineLogsPage() {
   }
 
   const visible = logs.filter((l) => {
+    if (l.eventType === 'HEARTBEAT') return false;
     const q = search.trim().toLowerCase();
     const label = (EVENT_TONE[l.eventType]?.label || l.eventType || '').toLowerCase();
     return !q

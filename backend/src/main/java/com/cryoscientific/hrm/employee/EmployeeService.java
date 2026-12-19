@@ -38,8 +38,10 @@ public class EmployeeService {
         String employeeId = request.employeeId().trim().toUpperCase(Locale.ROOT);
         String email = request.email().trim().toLowerCase(Locale.ROOT);
 
-        // Verify the referenced department actually exists in MongoDB
-        departmentService.getOrThrow(request.departmentId());
+        // Verify referenced department exists only when provided
+        if (request.departmentId() != null && !request.departmentId().isBlank()) {
+            departmentService.getOrThrow(request.departmentId());
+        }
 
         if (employeeRepository.existsByEmployeeId(employeeId)) {
             throw ApiException.conflict("Employee ID already exists: " + employeeId);
@@ -55,8 +57,8 @@ public class EmployeeService {
                 .email(email)
                 .phone(request.phone())
                 .profilePhotoUrl(request.profilePhotoUrl())
-                .departmentId(request.departmentId())
-                .designation(request.designation().trim())
+                .departmentId((request.departmentId() == null || request.departmentId().isBlank()) ? null : request.departmentId())
+                .designation((request.designation() == null || request.designation().isBlank()) ? "Staff" : request.designation().trim())
                 .joiningDate(request.joiningDate())
                 .employmentType(request.employmentType())
                 .reportingManagerId(request.reportingManagerId())
@@ -114,7 +116,9 @@ public class EmployeeService {
         String nextEmployeeId = request.employeeId().trim().toUpperCase(Locale.ROOT);
         String nextEmail = request.email().trim().toLowerCase(Locale.ROOT);
 
-        departmentService.getOrThrow(request.departmentId());
+        if (request.departmentId() != null && !request.departmentId().isBlank()) {
+            departmentService.getOrThrow(request.departmentId());
+        }
 
         if (!existing.getEmployeeId().equals(nextEmployeeId)
                 && employeeRepository.existsByEmployeeId(nextEmployeeId)) {
@@ -130,8 +134,10 @@ public class EmployeeService {
         existing.setEmail(nextEmail);
         existing.setPhone(request.phone());
         existing.setProfilePhotoUrl(request.profilePhotoUrl());
-        existing.setDepartmentId(request.departmentId());
-        existing.setDesignation(request.designation().trim());
+        existing.setDepartmentId((request.departmentId() == null || request.departmentId().isBlank()) ? null : request.departmentId());
+        if (request.designation() != null && !request.designation().isBlank()) {
+            existing.setDesignation(request.designation().trim());
+        }
         existing.setJoiningDate(request.joiningDate());
         existing.setEmploymentType(request.employmentType());
         existing.setReportingManagerId(request.reportingManagerId());
@@ -148,6 +154,20 @@ public class EmployeeService {
     public void delete(String id) {
         Employee existing = getOrThrow(id);
         employeeRepository.delete(existing);
+    }
+
+    public EmployeeResponse assignDepartment(String id, String departmentId, UserPrincipal actor) {
+        Employee existing = getOrThrow(id);
+        String nextDept = (departmentId == null || departmentId.isBlank()) ? null : departmentId.trim();
+        if (nextDept != null) {
+            departmentService.getOrThrow(nextDept);
+        }
+        existing.setDepartmentId(nextDept);
+        existing.setUpdatedAt(Instant.now());
+        Employee saved = employeeRepository.save(existing);
+        auditService.record(actor, "EMPLOYEE_UPDATED", "employees", saved.getId(),
+                Map.of("summary", "Updated department for " + saved.getFullName() + " (" + saved.getEmployeeId() + ")"));
+        return EmployeeResponse.from(saved);
     }
 
     public Employee getOrThrow(String id) {

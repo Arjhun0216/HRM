@@ -25,10 +25,9 @@ public record EmployeeRequest(
 
         String profilePhotoUrl,
 
-        @NotBlank(message = "Department ID is required.")
+        // Optional — terminal-imported employees can have their department assigned later
         String departmentId,
 
-        @NotBlank(message = "Designation is required.")
         String designation,
 
         @NotNull(message = "Joining date is required.")

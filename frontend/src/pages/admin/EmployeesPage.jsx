@@ -143,6 +143,16 @@ export function EmployeesPage() {
     }
   }
 
+  async function handleInlineDept(emp, departmentId) {
+    try {
+      await employeeApi.assignDepartment(emp.id, departmentId || null);
+      showToast(`Department updated for ${emp.fullName}.`, 'success');
+      load();
+    } catch (err) {
+      showToast(getErrorMessage(err), 'error');
+    }
+  }
+
   async function handleDelete(e) {
     if (!window.confirm(`Delete employee "${e.fullName}" (${e.employeeId})?`)) return;
     try {
@@ -280,7 +290,18 @@ export function EmployeesPage() {
                             <p className="font-medium text-slate-900">{e.fullName}</p>
                             <p className="text-xs text-slate-500">{e.email}</p>
                           </td>
-                          <td className="px-5 py-3 text-slate-600">{deptMap[e.departmentId] || '—'}</td>
+                          <td className="px-5 py-3">
+                        <select
+                          className={`rounded-md border px-2 py-1 text-xs focus:border-cryo-600 focus:outline-none ${
+                            e.departmentId ? 'border-slate-300 bg-white text-slate-800' : 'border-amber-300 bg-amber-50 text-amber-900 font-medium'
+                          }`}
+                          value={e.departmentId || ''}
+                          onChange={(ev) => handleInlineDept(e, ev.target.value)}
+                        >
+                          <option value="">Assign dept...</option>
+                          {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                        </select>
+                      </td>
                           <td className="px-5 py-3 text-slate-600">{e.designation}</td>
                           <td className="px-5 py-3"><StatusBadge value={e.employmentStatus} /></td>
                           <td className="px-5 py-3">
@@ -422,12 +443,12 @@ export function EmployeesPage() {
             <div><label className="block text-sm font-medium text-slate-700 mb-1">Phone</label>
               <input className="input" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
             <div><label className="block text-sm font-medium text-slate-700 mb-1">Department</label>
-              <select required className="input" value={form.departmentId} onChange={(e) => setForm({ ...form, departmentId: e.target.value })}>
-                <option value="">Select department</option>
+              <select className="input" value={form.departmentId} onChange={(e) => setForm({ ...form, departmentId: e.target.value })}>
+                <option value="">Assign later</option>
                 {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
               </select></div>
             <div><label className="block text-sm font-medium text-slate-700 mb-1">Designation</label>
-              <input required className="input" value={form.designation} onChange={(e) => setForm({ ...form, designation: e.target.value })} /></div>
+              <input className="input" placeholder="Staff" value={form.designation} onChange={(e) => setForm({ ...form, designation: e.target.value })} /></div>
             <div><label className="block text-sm font-medium text-slate-700 mb-1">Joining Date</label>
               <input type="date" required className="input" value={form.joiningDate} onChange={(e) => setForm({ ...form, joiningDate: e.target.value })} /></div>
             <div><label className="block text-sm font-medium text-slate-700 mb-1">Employment Type</label>

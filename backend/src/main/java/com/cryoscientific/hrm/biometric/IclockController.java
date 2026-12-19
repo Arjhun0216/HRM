@@ -1,6 +1,13 @@
 package com.cryoscientific.hrm.biometric;
 
 import com.cryoscientific.hrm.audit.AuditService;
+import com.cryoscientific.hrm.auth.Role;
+import com.cryoscientific.hrm.auth.User;
+import com.cryoscientific.hrm.auth.UserRepository;
+import com.cryoscientific.hrm.employee.Employee;
+import com.cryoscientific.hrm.employee.EmployeeRepository;
+import com.cryoscientific.hrm.employee.EmploymentStatus;
+import com.cryoscientific.hrm.employee.EmploymentType;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -9,17 +16,19 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.HexFormat;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * ZKTeco ADMS / Push Ver 3.0 receiver endpoints.
@@ -41,13 +50,18 @@ public class IclockController {
     private final DeviceUserRepository deviceUserRepository;
     private final AttendanceLogRepository attendanceLogRepository;
     private final MachineLogRepository machineLogRepository;
+    private final EmployeeRepository employeeRepository;
+    private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
     private final AuditService auditService;
     private final AdmsCommandQueue commandQueue;
     private final AdmsPayloadParser parser = new AdmsPayloadParser();
-    private final ConcurrentHashMap<String, Instant> lastHeartbeatLogAt = new ConcurrentHashMap<>();
 
     @Value("${app.adms.allow-unregistered:false}")
     private boolean allowUnregistered;
+
+    @Value("${app.employee.default-password:1234567890}")
+    private String defaultEmployeePassword;
 
     /**
      * Device handshake / configuration exchange.
@@ -354,15 +368,6 @@ public class IclockController {
                         friendlyCmd, query, null);
                 return ResponseEntity.ok(nextCmd.get());
             }
-
-            // Throttle idle empty heartbeats to at most once every 60 seconds per device
-            Instant now = Instant.now();
-            Instant last = lastHeartbeatLogAt.get(sn.trim());
-            if (last == null || last.isBefore(now.minusSeconds(60))) {
-                lastHeartbeatLogAt.put(sn.trim(), now);
-                recordMachineLog(sn, "HEARTBEAT", "GET /iclock/getrequest", sourceIp,
-                        "Terminal online heartbeat", query, null);
-            }
         }
 
         return ResponseEntity.ok("OK");
@@ -423,32 +428,118 @@ public class IclockController {
         Optional<DeviceUser> existingOpt = deviceUserRepository
                 .findByDeviceSerialNumberAndDeviceUserId(sn, deviceUserId);
 
+        DeviceUser du;
+        boolean created = false;
         if (existingOpt.isPresent()) {
-            DeviceUser existing = existingOpt.get();
-            existing.setLastSeenOnDeviceAt(now);
+            du = existingOpt.get();
+            du.setLastSeenOnDeviceAt(now);
             if (deviceUserName != null && !deviceUserName.isBlank()) {
-                existing.setDeviceUserName(deviceUserName);
+                du.setDeviceUserName(deviceUserName.trim());
             }
-            existing.setUpdatedAt(now);
-            return new UpsertResult(deviceUserRepository.save(existing), false);
+            du.setUpdatedAt(now);
+            du = deviceUserRepository.save(du);
+        } else {
+            DeviceUser fresh = DeviceUser.builder()
+                    .deviceSerialNumber(sn)
+                    .deviceUserId(deviceUserId)
+                    .deviceUserName(deviceUserName == null || deviceUserName.isBlank() ? null : deviceUserName.trim())
+                    .linkStatus(DeviceUser.LinkStatus.UNLINKED)
+                    .lastSeenOnDeviceAt(now)
+                    .createdAt(now)
+                    .updatedAt(now)
+                    .build();
+            try {
+                du = deviceUserRepository.save(fresh);
+                created = true;
+            } catch (DuplicateKeyException ex) {
+                du = deviceUserRepository.findByDeviceSerialNumberAndDeviceUserId(sn, deviceUserId)
+                        .orElseThrow(() -> ex);
+            }
         }
 
-        DeviceUser created = DeviceUser.builder()
-                .deviceSerialNumber(sn)
-                .deviceUserId(deviceUserId)
-                .deviceUserName(deviceUserName)
-                .linkStatus(DeviceUser.LinkStatus.UNLINKED)
-                .lastSeenOnDeviceAt(now)
-                .createdAt(now)
-                .updatedAt(now)
-                .build();
-        try {
-            return new UpsertResult(deviceUserRepository.save(created), true);
-        } catch (DuplicateKeyException ex) {
-            DeviceUser existing = deviceUserRepository.findByDeviceSerialNumberAndDeviceUserId(sn, deviceUserId)
-                    .orElseThrow(() -> ex);
-            return new UpsertResult(existing, false);
+        // Auto-register into Employees + default login account so HR just picks a department in the UI
+        if (du.getLinkStatus() != DeviceUser.LinkStatus.LINKED) {
+            du = ensureEmployeeFromDeviceUser(du, now);
+        } else if (deviceUserName != null && !deviceUserName.isBlank() && du.getInternalEmployeeId() != null) {
+            // If an auto-created employee previously only had a placeholder name, update it when device sends the real name
+            employeeRepository.findByEmployeeId(du.getInternalEmployeeId()).ifPresent(emp -> {
+                if (emp.getFullName() != null && emp.getFullName().startsWith("Terminal User ")) {
+                    emp.setFullName(deviceUserName.trim());
+                    emp.setUpdatedAt(now);
+                    employeeRepository.save(emp);
+                }
+            });
         }
+
+        return new UpsertResult(du, created);
+    }
+
+    private DeviceUser ensureEmployeeFromDeviceUser(DeviceUser du, Instant now) {
+        String pin = du.getDeviceUserId().trim();
+        String empId = "DEV-" + pin.toUpperCase(Locale.ROOT);
+        String fullName = (du.getDeviceUserName() != null && !du.getDeviceUserName().isBlank())
+                ? du.getDeviceUserName().trim()
+                : "Terminal User " + pin;
+        String email = "device-" + pin.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "") + "@pending.cryohrm.local";
+
+        Employee employee = employeeRepository.findByEmployeeId(empId).orElseGet(() -> {
+            Employee created = Employee.builder()
+                    .employeeId(empId)
+                    .fullName(fullName)
+                    .email(employeeRepository.existsByEmailIgnoreCase(email)
+                            ? "device-" + System.currentTimeMillis() + "@pending.cryohrm.local"
+                            : email)
+                    .departmentId(null) // HR assigns department directly in the Employees page
+                    .designation("Staff")
+                    .joiningDate(LocalDate.now())
+                    .employmentType(EmploymentType.FULL_TIME)
+                    .employmentStatus(EmploymentStatus.ACTIVE)
+                    .createdAt(now)
+                    .updatedAt(now)
+                    .build();
+            Employee saved = employeeRepository.save(created);
+            auditService.record(null, "EMPLOYEE_CREATED", "employees", saved.getId(),
+                    Map.of("summary", "Auto-added from terminal: " + fullName + " (" + empId + ")", "employeeId", empId));
+            return saved;
+        });
+
+        // Auto-create linked login account (username = employee name, default password = 1234567890)
+        if (!userRepository.existsByEmployeeId(employee.getEmployeeId())) {
+            String baseUsername = fullName.toLowerCase(Locale.ROOT);
+            String username = userRepository.existsByUsername(baseUsername)
+                    ? baseUsername + " " + empId.toLowerCase(Locale.ROOT)
+                    : baseUsername;
+            String acctEmail = userRepository.existsByEmail(employee.getEmail())
+                    ? empId.toLowerCase(Locale.ROOT) + "." + System.currentTimeMillis() + "@pending.cryohrm.local"
+                    : employee.getEmail();
+            userRepository.save(User.builder()
+                    .username(username)
+                    .email(acctEmail)
+                    .passwordHash(passwordEncoder.encode(defaultEmployeePassword))
+                    .role(Role.EMPLOYEE)
+                    .employeeId(employee.getEmployeeId())
+                    .active(true)
+                    .mustChangePassword(true)
+                    .createdAt(now)
+                    .build());
+        }
+
+        du.setInternalEmployeeId(employee.getEmployeeId());
+        du.setLinkStatus(DeviceUser.LinkStatus.LINKED);
+        du.setMappedBy("TERMINAL_AUTO");
+        du.setMappedAt(now);
+        du.setUpdatedAt(now);
+        DeviceUser linked = deviceUserRepository.save(du);
+
+        // Reconcile any earlier unlinked punches for this terminal PIN
+        for (AttendanceLog logEntry : attendanceLogRepository
+                .findByDeviceSerialNumberAndDeviceUserId(du.getDeviceSerialNumber(), du.getDeviceUserId())) {
+            if (logEntry.getInternalEmployeeId() == null || logEntry.getInternalEmployeeId().isBlank()) {
+                logEntry.setInternalEmployeeId(employee.getEmployeeId());
+                attendanceLogRepository.save(logEntry);
+            }
+        }
+        return linked;
     }
 
     private Optional<Device> authorizeDevice(String sn, String sourceIp) {

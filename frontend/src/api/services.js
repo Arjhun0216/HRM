@@ -27,6 +27,7 @@ export const employeeApi = {
   list: (departmentId) => api.get('/employees', { params: departmentId ? { departmentId } : {} }).then((r) => r.data),
   create: (payload) => api.post('/employees', payload).then((r) => r.data),
   update: (id, payload) => api.put(`/employees/${id}`, payload).then((r) => r.data),
+  assignDepartment: (id, departmentId) => api.patch(`/employees/${id}/department`, { departmentId }).then((r) => r.data),
   remove: (id) => api.delete(`/employees/${id}`),
   myProfile: () => api.get('/me/profile').then((r) => r.data),
 };

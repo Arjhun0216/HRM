@@ -8,9 +8,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 
-/**
- * Business logic layer: sits between Controller (HTTP) and Repository (MongoDB).
- */
 @Service
 @RequiredArgsConstructor
 public class DepartmentService {
@@ -18,14 +15,17 @@ public class DepartmentService {
     private final DepartmentRepository departmentRepository;
 
     public DepartmentResponse create(DepartmentRequest request) {
-        String code = request.code().trim().toUpperCase(Locale.ROOT);
         String name = request.name().trim();
+        if (departmentRepository.existsByNameIgnoreCase(name)) {
+            throw ApiException.conflict("Department already exists: " + name);
+        }
+
+        String code = (request.code() != null && !request.code().isBlank())
+                ? request.code().trim().toUpperCase(Locale.ROOT)
+                : generateUniqueCode(name);
 
         if (departmentRepository.existsByCode(code)) {
             throw ApiException.conflict("Department code already exists: " + code);
-        }
-        if (departmentRepository.existsByNameIgnoreCase(name)) {
-            throw ApiException.conflict("Department name already exists: " + name);
         }
 
         Instant now = Instant.now();
@@ -54,20 +54,26 @@ public class DepartmentService {
 
     public DepartmentResponse update(String id, DepartmentRequest request) {
         Department existing = getOrThrow(id);
-        String nextCode = request.code().trim().toUpperCase(Locale.ROOT);
         String nextName = request.name().trim();
+        String nextCode = (request.code() != null && !request.code().isBlank())
+                ? request.code().trim().toUpperCase(Locale.ROOT)
+                : existing.getCode();
 
         if (!existing.getCode().equals(nextCode) && departmentRepository.existsByCode(nextCode)) {
             throw ApiException.conflict("Department code already exists: " + nextCode);
         }
         if (!existing.getName().equalsIgnoreCase(nextName) && departmentRepository.existsByNameIgnoreCase(nextName)) {
-            throw ApiException.conflict("Department name already exists: " + nextName);
+            throw ApiException.conflict("Department already exists: " + nextName);
         }
 
         existing.setCode(nextCode);
         existing.setName(nextName);
-        existing.setDescription(request.description());
-        existing.setHeadEmployeeId(request.headEmployeeId());
+        if (request.description() != null) {
+            existing.setDescription(request.description());
+        }
+        if (request.headEmployeeId() != null) {
+            existing.setHeadEmployeeId(request.headEmployeeId());
+        }
         if (request.active() != null) {
             existing.setActive(request.active());
         }
@@ -84,5 +90,20 @@ public class DepartmentService {
     public Department getOrThrow(String id) {
         return departmentRepository.findById(id)
                 .orElseThrow(() -> ApiException.notFound("Department not found: " + id));
+    }
+
+    private String generateUniqueCode(String name) {
+        String cleaned = name.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]+", "_").replaceAll("^_+|_+$", "");
+        if (cleaned.isEmpty()) {
+            cleaned = "DEPT";
+        }
+        String base = cleaned.length() > 14 ? cleaned.substring(0, 14) : cleaned;
+        String candidate = base;
+        int counter = 2;
+        while (departmentRepository.existsByCode(candidate)) {
+            String suffix = "_" + counter++;
+            candidate = (base.length() + suffix.length() > 20 ? base.substring(0, 20 - suffix.length()) : base) + suffix;
+        }
+        return candidate;
     }
 }

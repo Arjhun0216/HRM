@@ -39,6 +39,15 @@ public class EmployeeController {
         return employeeService.update(id, request);
     }
 
+    public record AssignDepartmentRequest(String departmentId) {}
+
+    @PatchMapping("/{id}/department")
+    public EmployeeResponse assignDepartment(@PathVariable String id,
+                                             @RequestBody AssignDepartmentRequest request,
+                                             @AuthenticationPrincipal UserPrincipal actor) {
+        return employeeService.assignDepartment(id, request.departmentId(), actor);
+    }
+
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable String id) {
         employeeService.delete(id);

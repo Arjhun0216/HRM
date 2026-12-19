@@ -4,11 +4,10 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 /**
- * DTO for incoming CREATE/UPDATE requests.
- * Keeps client input separate from our MongoDB @Document entity.
+ * DTO for CREATE/UPDATE requests.
+ * Only "name" is required — "code" is auto-generated from the name when omitted.
  */
 public record DepartmentRequest(
-        @NotBlank(message = "Department code is required.")
         @Size(max = 20, message = "Code must not exceed 20 characters.")
         String code,
 
