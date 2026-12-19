@@ -223,8 +223,8 @@ public class IclockController {
             if (parsed.kind() == AdmsPayloadParser.RecordKind.DEVICE_USER) {
                 boolean isNew = upsertDeviceUser(effectiveSn, parsed.deviceUserId(), parsed.deviceUserName(), now).created();
                 String display = (parsed.deviceUserName() != null && !parsed.deviceUserName().isBlank())
-                        ? parsed.deviceUserName() + " (PIN " + parsed.deviceUserId() + ")"
-                        : "PIN " + parsed.deviceUserId();
+                        ? parsed.deviceUserName() + " (Machine ID: " + parsed.deviceUserId() + ")"
+                        : "Machine ID: " + parsed.deviceUserId();
                 if (firstUserDesc == null) {
                     firstUserDesc = display;
                 }
@@ -254,7 +254,7 @@ public class IclockController {
                 }
                 if (parsed.kind() == AdmsPayloadParser.RecordKind.ATTENDANCE && firstAttDesc == null) {
                     String personName = resolveDisplayName(effectiveSn, parsed.deviceUserId(), linkedEmployeeId, upserted.user().getDeviceUserName());
-                    firstAttDesc = "Name: " + personName
+                    firstAttDesc = "Name: " + personName + " (Machine ID: " + parsed.deviceUserId() + ")"
                             + (parsed.deviceLocalTimeRaw() != null ? " at " + parsed.deviceLocalTimeRaw() : "");
                 }
             }

@@ -69,6 +69,9 @@ export function EmployeesPage() {
 
   const deptMap = Object.fromEntries(departments.map((d) => [d.id, d.name]));
   const userByEmpId = Object.fromEntries(users.filter((u) => u.employeeId).map((u) => [u.employeeId, u]));
+  const machineUserByEmpId = Object.fromEntries(
+    deviceUsers.filter((du) => du.internalEmployeeId).map((du) => [du.internalEmployeeId, du])
+  );
   const unlinkedCount = deviceUsers.filter((u) => u.linkStatus === 'UNLINKED').length;
 
   const visible = employees.filter((e) => {
@@ -285,7 +288,14 @@ export function EmployeesPage() {
                       const acct = userByEmpId[e.employeeId];
                       return (
                         <tr key={e.id} className="hover:bg-cryo-50/40">
-                          <td className="px-5 py-3 font-mono font-semibold text-cryo-700">{e.employeeId}</td>
+                          <td className="px-5 py-3">
+                        <p className="font-mono font-semibold text-cryo-700">{e.employeeId}</p>
+                        {machineUserByEmpId[e.employeeId] && (
+                          <span className="mt-0.5 inline-block rounded bg-cryo-50 border border-cryo-200 px-1.5 py-0.5 text-[10px] font-semibold text-cryo-800 font-mono">
+                            Machine ID: {machineUserByEmpId[e.employeeId].deviceUserId}
+                          </span>
+                        )}
+                      </td>
                           <td className="px-5 py-3">
                             <p className="font-medium text-slate-900">{e.fullName}</p>
                             <p className="text-xs text-slate-500">{e.email}</p>
