@@ -1,0 +1,6 @@
+target/
+start-dev.ps1
+.env
+.env.*
+*.log
+.git/

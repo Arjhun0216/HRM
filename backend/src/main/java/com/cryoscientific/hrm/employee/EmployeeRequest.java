@@ -1,0 +1,48 @@
+package com.cryoscientific.hrm.employee;
+
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+
+import java.time.LocalDate;
+
+public record EmployeeRequest(
+        @NotBlank(message = "Employee ID is required (e.g., CSS-001).")
+        @Size(max = 30, message = "Employee ID must not exceed 30 characters.")
+        String employeeId,
+
+        @NotBlank(message = "Full name is required.")
+        @Size(max = 120, message = "Full name must not exceed 120 characters.")
+        String fullName,
+
+        @NotBlank(message = "Email is required.")
+        @Email(message = "Provide a valid email address.")
+        String email,
+
+        @Size(max = 25, message = "Phone must not exceed 25 characters.")
+        String phone,
+
+        String profilePhotoUrl,
+
+        @NotBlank(message = "Department ID is required.")
+        String departmentId,
+
+        @NotBlank(message = "Designation is required.")
+        String designation,
+
+        @NotNull(message = "Joining date is required.")
+        LocalDate joiningDate,
+
+        @NotNull(message = "Employment type is required.")
+        EmploymentType employmentType,
+
+        String reportingManagerId,
+
+        EmploymentStatus employmentStatus,
+
+        EmergencyContact emergencyContact,
+
+        Address address
+) {
+}

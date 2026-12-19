@@ -1,0 +1,111 @@
+package com.cryoscientific.hrm.attendance;
+
+import com.cryoscientific.hrm.auth.UserPrincipal;
+import com.cryoscientific.hrm.common.ApiException;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+@RestController
+@RequiredArgsConstructor
+public class AttendanceController {
+
+    private final AttendanceService attendanceService;
+    private final AttendanceDailyRepository attendanceDailyRepository;
+
+    public record OverrideRequest(
+            @NotNull AttendanceDaily.Status status,
+            Instant firstCheckIn,
+            Instant lastCheckOut,
+            @NotBlank String note
+    ) {}
+
+    // --- HR_ADMIN ---
+
+    @PostMapping("/api/attendance/process")
+    public List<AttendanceDaily> process(@RequestParam(required = false) LocalDate date) {
+        LocalDate target = date != null ? date : LocalDate.now(attendanceService.getOrgZone());
+        return attendanceService.processDate(target);
+    }
+
+    @GetMapping("/api/attendance/daily")
+    public List<AttendanceDaily> dailyForOrg(@RequestParam(required = false) LocalDate date) {
+        LocalDate target = date != null ? date : LocalDate.now(attendanceService.getOrgZone());
+        return attendanceDailyRepository.findByDate(target);
+    }
+
+    @PostMapping("/api/attendance/daily/{id}/override")
+    public AttendanceDaily override(@PathVariable String id,
+                                    @Valid @RequestBody OverrideRequest req,
+                                    @AuthenticationPrincipal UserPrincipal actor) {
+        return attendanceService.overrideDaily(
+                id, req.status(), req.firstCheckIn(), req.lastCheckOut(), req.note(), actor);
+    }
+
+    // --- EMPLOYEE Self-Service (always derived from JWT principal!) ---
+
+    @GetMapping("/api/me/attendance/daily")
+    public Map<String, Object> myToday(@AuthenticationPrincipal UserPrincipal principal,
+                                       @RequestParam(required = false) LocalDate date) {
+        String empId = requireEmployeeId(principal);
+        LocalDate target = date != null ? date : LocalDate.now(attendanceService.getOrgZone());
+        return attendanceDailyRepository.findByInternalEmployeeIdAndDate(empId, target)
+                .map(d -> {
+                    Map<String, Object> res = new LinkedHashMap<>();
+                    res.put("date", d.getDate());
+                    res.put("record", d);
+                    return res;
+                })
+                .orElseGet(() -> {
+                    Map<String, Object> res = new LinkedHashMap<>();
+                    res.put("date", target);
+                    res.put("record", null);
+                    return res;
+                });
+    }
+
+    @GetMapping("/api/me/attendance/monthly")
+    public Map<String, Object> myMonthly(@AuthenticationPrincipal UserPrincipal principal,
+                                         @RequestParam(required = false) Integer year,
+                                         @RequestParam(required = false) Integer month) {
+        String empId = requireEmployeeId(principal);
+        LocalDate now = LocalDate.now(attendanceService.getOrgZone());
+        YearMonth ym = YearMonth.of(year != null ? year : now.getYear(), month != null ? month : now.getMonthValue());
+        List<AttendanceDaily> rows = attendanceDailyRepository
+                .findByInternalEmployeeIdAndDateBetweenOrderByDateDesc(empId, ym.atDay(1), ym.atEndOfMonth());
+
+        long presentDays = rows.stream().filter(r -> r.getStatus() == AttendanceDaily.Status.PRESENT || r.getStatus() == AttendanceDaily.Status.HALF_DAY).count();
+        long absentDays = rows.stream().filter(r -> r.getStatus() == AttendanceDaily.Status.ABSENT).count();
+        long leaveDays = rows.stream().filter(r -> r.getStatus() == AttendanceDaily.Status.ON_LEAVE).count();
+        long lateArrivals = rows.stream().filter(r -> r.getLateMinutes() > 0).count();
+        long totalWorkMinutes = rows.stream().mapToLong(AttendanceDaily::getTotalWorkMinutes).sum();
+
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("year", ym.getYear());
+        summary.put("month", ym.getMonthValue());
+        summary.put("presentDays", presentDays);
+        summary.put("absentDays", absentDays);
+        summary.put("leaveDays", leaveDays);
+        summary.put("lateArrivals", lateArrivals);
+        summary.put("totalWorkMinutes", totalWorkMinutes);
+        summary.put("history", rows);
+        return summary;
+    }
+
+    private String requireEmployeeId(UserPrincipal principal) {
+        if (principal.employeeId() == null || principal.employeeId().isBlank()) {
+            throw ApiException.badRequest("No employee profile is linked to this account.");
+        }
+        return principal.employeeId();
+    }
+}

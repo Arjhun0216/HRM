@@ -1,0 +1,102 @@
+package com.cryoscientific.hrm.attendance;
+
+import com.cryoscientific.hrm.shift.Shift;
+import org.junit.jupiter.api.Test;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class AttendanceCalculatorTest {
+
+    private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
+    private final AttendanceCalculator calculator = new AttendanceCalculator();
+
+    private Shift generalShift() {
+        return Shift.builder()
+                .id("s1")
+                .code("GEN")
+                .name("General Shift")
+                .startTime("09:00")
+                .endTime("18:00")
+                .gracePeriodMinutes(15)
+                .breakDurationMinutes(60)
+                .workingDays(List.of("MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"))
+                .active(true)
+                .build();
+    }
+
+    private Instant atIst(LocalDate date, int hour, int minute) {
+        return ZonedDateTime.of(date.getYear(), date.getMonthValue(), date.getDayOfMonth(), hour, minute, 0, 0, IST).toInstant();
+    }
+
+    @Test
+    void calculatesNormalFullDayWithBreakDeduction() {
+        LocalDate monday = LocalDate.of(2026, 12, 14);
+        var res = calculator.calculate(monday, List.of(atIst(monday, 9, 5), atIst(monday, 18, 10)), generalShift(), false, IST);
+
+        assertThat(res.status()).isEqualTo(AttendanceDaily.Status.PRESENT);
+        assertThat(res.lateMinutes()).isZero();
+        assertThat(res.earlyDepartureMinutes()).isZero();
+        assertThat(res.totalWorkMinutes()).isEqualTo(485); // 545 gross - 60 break
+        assertThat(res.punchCount()).isEqualTo(2);
+    }
+
+    @Test
+    void detectsLateArrivalAndEarlyDeparture() {
+        LocalDate monday = LocalDate.of(2026, 12, 14);
+        var res = calculator.calculate(monday, List.of(atIst(monday, 9, 30), atIst(monday, 17, 15)), generalShift(), false, IST);
+
+        assertThat(res.lateMinutes()).isEqualTo(30);
+        assertThat(res.earlyDepartureMinutes()).isEqualTo(45);
+        assertThat(res.status()).isEqualTo(AttendanceDaily.Status.PRESENT);
+    }
+
+    @Test
+    void handlesMultiplePunchesUsingFirstAndLast() {
+        LocalDate monday = LocalDate.of(2026, 12, 14);
+        var res = calculator.calculate(monday, List.of(
+                atIst(monday, 13, 0),
+                atIst(monday, 9, 0),
+                atIst(monday, 18, 0),
+                atIst(monday, 14, 0)
+        ), generalShift(), false, IST);
+
+        assertThat(res.firstCheckIn()).isEqualTo(atIst(monday, 9, 0));
+        assertThat(res.lastCheckOut()).isEqualTo(atIst(monday, 18, 0));
+        assertThat(res.punchCount()).isEqualTo(4);
+    }
+
+    @Test
+    void flagsSinglePunchAsMissingPunch() {
+        LocalDate monday = LocalDate.of(2026, 12, 14);
+        var res = calculator.calculate(monday, List.of(atIst(monday, 9, 2)), generalShift(), false, IST);
+
+        assertThat(res.status()).isEqualTo(AttendanceDaily.Status.MISSING_PUNCH);
+        assertThat(res.firstCheckIn()).isEqualTo(atIst(monday, 9, 2));
+        assertThat(res.lastCheckOut()).isNull();
+        assertThat(res.totalWorkMinutes()).isZero();
+    }
+
+    @Test
+    void returnsOnLeaveWhenApprovedLeaveExists() {
+        LocalDate monday = LocalDate.of(2026, 12, 14);
+        var res = calculator.calculate(monday, List.of(), generalShift(), true, IST);
+        assertThat(res.status()).isEqualTo(AttendanceDaily.Status.ON_LEAVE);
+    }
+
+    @Test
+    void distinguishesWeekOffFromAbsent() {
+        LocalDate sunday = LocalDate.of(2026, 12, 13);
+        LocalDate monday = LocalDate.of(2026, 12, 14);
+
+        assertThat(calculator.calculate(sunday, List.of(), generalShift(), false, IST).status())
+                .isEqualTo(AttendanceDaily.Status.WEEK_OFF);
+        assertThat(calculator.calculate(monday, List.of(), generalShift(), false, IST).status())
+                .isEqualTo(AttendanceDaily.Status.ABSENT);
+    }
+}

@@ -1,0 +1,39 @@
+# Environment & Secrets
+.env
+.env.*
+*.env
+!.env.example
+start-dev.ps1
+*.pem
+*.key
+
+# Backend (Maven / Java)
+backend/target/
+backend/.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+# Frontend (Node / Vite)
+frontend/node_modules/
+frontend/dist/
+frontend/.vercel/
+*.log
+
+# IDEs
+.idea/
+*.iws
+*.iml
+*.ipr
+.vscode/
+.settings/
+.classpath
+.project
+.factorypath
+.apt_generated/
+.sts4-cache/
+
+# OS
+.DS_Store
+Thumbs.db
+
+atlas-credentials.env

@@ -1,0 +1,18 @@
+# Copy this file to start-dev.ps1 (git-ignored!) and fill in your real values.
+# Run with: .\start-dev.ps1
+
+$env:MONGODB_URI = "mongodb+srv://<username>:<NEW_ROTATED_PASSWORD>@<cluster>.mongodb.net/?retryWrites=true&w=majority"
+
+# Generate once and paste here (pure Base64 — NO underscores)
+$env:JWT_SECRET = "<PASTE_BASE64_SECRET_HERE>"
+
+# Set to "true" only on first boot if no HR_ADMIN exists yet, then set back to "false"
+$env:BOOTSTRAP_ADMIN_ENABLED = "false"
+$env:BOOTSTRAP_ADMIN_USERNAME = "hradmin"
+$env:BOOTSTRAP_ADMIN_EMAIL = "hr@cryoscientific.com"
+$env:BOOTSTRAP_ADMIN_PASSWORD = ""
+
+# Set to "true" only temporarily when capturing unknown ZKTeco traffic
+$env:ADMS_ALLOW_UNREGISTERED = "false"
+
+.\mvnw.cmd spring-boot:run
