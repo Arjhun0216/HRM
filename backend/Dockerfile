@@ -20,9 +20,10 @@ RUN chown cryohrm:cryohrm app.jar
 USER cryohrm
 
 EXPOSE 8080
+ENV PORT=8080
 ENV JAVA_OPTS="-XX:MaxRAMPercentage=75.0"
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
-  CMD wget -qO- http://localhost:8080/api/health | grep -q '"UP"' || exit 1
+  CMD wget -qO- "http://localhost:${PORT}/api/health" | grep -q '"UP"' || exit 1
 
 ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar app.jar"]

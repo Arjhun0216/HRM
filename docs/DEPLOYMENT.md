@@ -1,49 +1,50 @@
-# CryoHRM Production Deployment Guide
+# CryoHRM — Single-Server Deployment Guide (Option 1)
 
-Architecture:
-- **Frontend**: React + Vite static SPA on **Vercel** (`frontend/`)
-- **Backend**: Java 21 + Spring Boot `3.5.16` Docker container (`backend/`) on Render / Railway / Fly.io / AWS / DigitalOcean
+Everything runs inside **ONE Docker container** using the root [Dockerfile](file:///c:/Users/ARJUN/Desktop/HRM/Dockerfile):
+- **React + Vite Frontend** (compiled into `static/` — same-origin `/api`, zero CORS!)
+- **Java 21 + Spring Boot `3.5.16` Backend** (`/api/**` REST API + `/iclock/**` ZKTeco ADMS receiver)
 - **Database**: **MongoDB Atlas**
-- **Device**: ZKTeco ProBio Plus (`QJT3252100022`, FW `ZAM180-NF40VB-Ver4.0.9`, wire `pushver=2.4.1`)
 
-## 1. MongoDB Atlas Setup
-1. **Rotate** any database password that was ever shared or pasted in logs/chat.
-2. Under **Network Access**, allow your backend host's outbound IP (or temporarily `0.0.0.0/0` only if your PaaS uses dynamic IPs with a strong generated password).
-3. Copy your `mongodb+srv://...` connection string.
+## 1. Push to GitHub
+```powershell
+git add .
+git commit -m "Add single combined Dockerfile for frontend + backend"
+git push
+```
 
-## 2. Deploy Backend (Docker)
-Build from `backend/` using [backend/Dockerfile](file:///c:/Users/ARJUN/Desktop/HRM/backend/Dockerfile).
+## 2. Deploy the Single Container (Railway / Fly.io / DigitalOcean / Render / AWS / VPS)
+Point your Docker host at the **repository root** (`Dockerfile`, NOT `backend/Dockerfile`).
 
-Set these environment variables on your host:
-- `MONGODB_URI` — MongoDB Atlas URI
-- `JWT_SECRET` — Standard Base64 (min 32 decoded bytes, **no underscores**)
-- `APP_TIMEZONE` — `Asia/Kolkata`
-- `CORS_ALLOWED_ORIGINS` — Your exact Vercel URL (e.g., `https://cryohrm.vercel.app`)
-- `ADMS_ALLOW_UNREGISTERED` — `false` (strictly!)
-- `BOOTSTRAP_ADMIN_ENABLED` — `true` only for the very first boot, then immediately set to `false`
+Set these environment variables:
+| Key | Value |
+|---|---|
+| `MONGODB_URI` | Your **rotated** MongoDB Atlas `mongodb+srv://...` URI |
+| `JWT_SECRET` | Fresh 48-byte standard Base64 string (**no underscores**) |
+| `APP_TIMEZONE` | `Asia/Kolkata` |
+| `ADMS_ALLOW_UNREGISTERED` | `false` |
+| `DEFAULT_EMPLOYEE_PASSWORD` | Strong temp password (or `1234567890`) |
+| `BOOTSTRAP_ADMIN_ENABLED` | `true` on very first boot, then immediately set to `false` |
+| `BOOTSTRAP_ADMIN_USERNAME` | `hradmin` |
+| `BOOTSTRAP_ADMIN_EMAIL` | `hr@cryoscientific.com` |
+| `BOOTSTRAP_ADMIN_PASSWORD` | Strong admin password (min 12 chars) |
 
-Verify health: `GET https://<YOUR_BACKEND_DOMAIN>/api/health` → `{"app":"CryoHRM","status":"UP","database":"UP"}`.
+*(Note: `PORT` is read automatically via `server.port=${PORT:8080}`, and `CORS_ALLOWED_ORIGINS` is no longer needed for the bundled frontend because everything is served from the same origin!)*
 
-## 3. Deploy Frontend (Vercel)
-1. Import this GitHub repository into **Vercel**.
-2. Set **Root Directory** to `frontend`.
-3. Framework preset: **Vite** (`Build Command`: `npm run build`, `Output Directory`: `dist`).
-4. Set environment variable:
-   - `VITE_API_BASE_URL` = `https://<YOUR_BACKEND_DOMAIN>/api`
-5. Deploy — note your Vercel URL and add it to the backend's `CORS_ALLOWED_ORIGINS`.
+## 3. Build & Run Locally With Docker (Optional)
+```powershell
+docker build -t cryohrm .
+docker run -p 8080:8080 `
+  -e MONGODB_URI="mongodb+srv://..." `
+  -e JWT_SECRET="<BASE64_SECRET>" `
+  -e APP_TIMEZONE="Asia/Kolkata" `
+  cryohrm
+```
+Open **`http://localhost:8080`** — both UI and API run from one single server!
 
-## 4. Connect ZKTeco ProBio Plus (Production)
+## 4. Point ZKTeco ProBio Plus to Production
 On the terminal (**Menu → Comm. → Cloud Server Setting**):
 - **Enable Domain Name**: `ON`
-- **Server Address**: `<YOUR_BACKEND_DOMAIN>` *(no `https://` prefix unless required by firmware)*
-- **Server Port**: `443` (with **HTTPS = `ON`** behind your cloud host's TLS certificate!)
-- **Enable Proxy Server**: `OFF`
-
-> Do **NOT** point the ZKTeco terminal at Vercel — always point it directly at your Spring Boot backend domain (`/iclock/*`).
-
-## 5. Production Security Checklist
-- Rotate the MongoDB Atlas password and generate a fresh `JWT_SECRET`.
-- Confirm `ADMS_ALLOW_UNREGISTERED=false` and `BOOTSTRAP_ADMIN_ENABLED=false`.
-- Change the initial `HR_ADMIN` password after first login.
-- Add `allowedIps` on the `devices` document if your office has a static public IP.
-- Confirm real `ATTLOG` punch codes on `ZAM180-NF40VB-Ver4.0.9` in **Biometric & ADMS → Raw ADMS Logs** before relying on automated payroll.
+- **Server Address**: `<YOUR_DOMAIN>` *(no `https://`)*
+- **Server Port**: `443`
+- **HTTPS**: `ON`
+- **Proxy Server**: `OFF`

@@ -54,6 +54,26 @@ public class SecurityConfig {
                         })
                 )
                 .authorizeHttpRequests(auth -> auth
+                        // Bundled React SPA shell & static assets (contain NO private data; all /api/** calls stay protected)
+                        .requestMatchers(HttpMethod.GET,
+                                "/",
+                                "/index.html",
+                                "/favicon.ico",
+                                "/assets/**",
+                                "/*.js",
+                                "/*.css",
+                                "/*.svg",
+                                "/*.png",
+                                "/*.jpg",
+                                "/*.webp",
+                                "/*.woff2",
+                                "/login",
+                                "/admin",
+                                "/admin/**",
+                                "/employee",
+                                "/employee/**"
+                        ).permitAll()
+
                         .requestMatchers(HttpMethod.GET, "/api/health").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()

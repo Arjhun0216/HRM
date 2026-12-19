@@ -1,0 +1,10 @@
+.git/
+*.env
+.env
+.env.*
+backend/start-dev.ps1
+backend/target/
+frontend/node_modules/
+frontend/dist/
+frontend/.vercel/
+*.log
