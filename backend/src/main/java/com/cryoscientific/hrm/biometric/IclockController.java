@@ -205,6 +205,7 @@ public class IclockController {
         int operLogs = 0;
         String firstUserDesc = null;
         String firstAttDesc = null;
+        java.util.List<String> operDetails = new java.util.ArrayList<>();
 
         for (String line : safeBody.split("\\r?\\n")) {
             String trimmed = line.trim();
@@ -239,6 +240,9 @@ public class IclockController {
 
             if (parsed.kind() == AdmsPayloadParser.RecordKind.OPERLOG) {
                 operLogs++;
+                if (operDetails.size() < 3) {
+                    operDetails.add(describeOperLogLine(effectiveSn, trimmed));
+                }
             }
 
             // Ensure any device user ID seen in attendance exists as UNLINKED (so HR can map them!)
@@ -249,8 +253,9 @@ public class IclockController {
                     linkedEmployeeId = upserted.user().getInternalEmployeeId();
                 }
                 if (parsed.kind() == AdmsPayloadParser.RecordKind.ATTENDANCE && firstAttDesc == null) {
-                    String who = linkedEmployeeId != null ? linkedEmployeeId : "PIN " + parsed.deviceUserId();
-                    firstAttDesc = who + (parsed.deviceLocalTimeRaw() != null ? " at " + parsed.deviceLocalTimeRaw() : "");
+                    String personName = resolveDisplayName(effectiveSn, parsed.deviceUserId(), linkedEmployeeId, upserted.user().getDeviceUserName());
+                    firstAttDesc = "Name: " + personName
+                            + (parsed.deviceLocalTimeRaw() != null ? " at " + parsed.deviceLocalTimeRaw() : "");
                 }
             }
 
@@ -314,17 +319,19 @@ public class IclockController {
             recordMachineLog(effectiveSn, "USER_SYNCED", "POST /iclock/cdata", sourceIp, desc, query, null);
         } else if (firstAttDesc != null && savedLogs > 0) {
             String desc = savedLogs == 1
-                    ? "Attendance punch recorded for " + firstAttDesc
-                    : savedLogs + " attendance punches recorded (latest: " + firstAttDesc + ")";
+                    ? "Attendance push for " + firstAttDesc
+                    : "Attendance push (" + savedLogs + " entries) — latest for " + firstAttDesc;
             recordMachineLog(effectiveSn, "ATTENDANCE_PUNCH", "POST /iclock/cdata", sourceIp, desc, query, null);
         } else if (skippedTemplates > 0 && savedLogs == 0 && operLogs == 0) {
             recordMachineLog(effectiveSn, "TEMPLATE_SKIPPED", "POST /iclock/cdata", sourceIp,
                     "Skipped " + skippedTemplates + " biometric template upload(s) (not stored for privacy)",
                     query, null);
         } else if (operLogs > 0) {
-            recordMachineLog(effectiveSn, "OPERLOG", "POST /iclock/cdata", sourceIp,
-                    "Terminal operation log received (" + operLogs + " event" + (operLogs == 1 ? "" : "s") + ")",
-                    query, null);
+            String joined = String.join("; ", operDetails);
+            String desc = operLogs > operDetails.size()
+                    ? "Log operation: " + joined + " (+" + (operLogs - operDetails.size()) + " more)"
+                    : "Log operation: " + joined;
+            recordMachineLog(effectiveSn, "OPERLOG", "POST /iclock/cdata", sourceIp, desc, query, null);
         } else if (savedLogs > 0) {
             recordMachineLog(effectiveSn, "DATA_RECEIVED", "POST /iclock/cdata", sourceIp,
                     "Received " + savedLogs + " record(s) from terminal (table=" + nonBlankOrDefault(table, "-") + ")",
@@ -592,6 +599,49 @@ public class IclockController {
         } catch (NumberFormatException ex) {
             return null;
         }
+    }
+
+    private String resolveDisplayName(String sn, String deviceUserId, String linkedEmployeeId, String deviceUserName) {
+        if (linkedEmployeeId != null && !linkedEmployeeId.isBlank()) {
+            Optional<Employee> emp = employeeRepository.findByEmployeeId(linkedEmployeeId);
+            if (emp.isPresent() && emp.get().getFullName() != null && !emp.get().getFullName().isBlank()) {
+                return emp.get().getFullName();
+            }
+        }
+        if (deviceUserName != null && !deviceUserName.isBlank()) {
+            return deviceUserName;
+        }
+        return "PIN " + deviceUserId;
+    }
+
+    /**
+     * Produces a clear, factual summary of an OPERLOG line without inventing
+     * undocumented firmware opcode meanings.
+     */
+    private String describeOperLogLine(String sn, String line) {
+        String trimmed = line.trim();
+        if (trimmed.toUpperCase(Locale.ROOT).startsWith("OPLOG ")) {
+            String[] parts = trimmed.substring(6).trim().split("\\t");
+            String opCode = parts.length > 0 ? parts[0].trim() : "?";
+            String adminPin = parts.length > 1 ? parts[1].trim() : "";
+            String opTime = parts.length > 2 ? parts[2].trim() : "";
+            String target = parts.length > 3 ? parts[3].trim() : "";
+            StringBuilder sb = new StringBuilder("OPLOG code ").append(opCode);
+            if (!adminPin.isEmpty() && !"0".equals(adminPin)) {
+                String adminName = deviceUserRepository.findByDeviceSerialNumberAndDeviceUserId(sn, adminPin)
+                        .map(du -> resolveDisplayName(sn, adminPin, du.getInternalEmployeeId(), du.getDeviceUserName()))
+                        .orElse("PIN " + adminPin);
+                sb.append(" by ").append(adminName);
+            }
+            if (!target.isEmpty() && !"0".equals(target)) {
+                sb.append(" (target: ").append(target).append(")");
+            }
+            if (!opTime.isEmpty()) {
+                sb.append(" at ").append(opTime);
+            }
+            return sb.toString();
+        }
+        return trimmed.length() > 100 ? trimmed.substring(0, 100) + "..." : trimmed;
     }
 
     private void recordMachineLog(String sn, String eventType, String endpoint, String sourceIp,
