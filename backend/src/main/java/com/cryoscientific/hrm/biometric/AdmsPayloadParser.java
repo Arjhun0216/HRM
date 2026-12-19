@@ -112,14 +112,20 @@ public class AdmsPayloadParser {
     }
 
     private ParsedLine parseKeyValueLine(String upperTable, String line) {
-        // Strip leading record prefix like "USER " or "OPLOG " if present
+        // Strip leading record prefix separated by space OR tab (e.g., "USER PIN=..." or "USER\tPIN=..." or "OPLOG\t...")
         String kvSection = line;
         String prefix = "";
-        int firstSpace = line.indexOf(' ');
+        int firstWs = -1;
+        for (int i = 0; i < line.length(); i++) {
+            if (Character.isWhitespace(line.charAt(i))) {
+                firstWs = i;
+                break;
+            }
+        }
         int firstEquals = line.indexOf('=');
-        if (firstSpace > 0 && (firstEquals < 0 || firstSpace < firstEquals)) {
-            prefix = line.substring(0, firstSpace).trim().toUpperCase();
-            kvSection = line.substring(firstSpace + 1).trim();
+        if (firstWs > 0 && (firstEquals < 0 || firstWs < firstEquals)) {
+            prefix = line.substring(0, firstWs).trim().toUpperCase();
+            kvSection = line.substring(firstWs + 1).trim();
         }
 
         Map<String, String> fields = new LinkedHashMap<>();
@@ -132,7 +138,20 @@ public class AdmsPayloadParser {
             }
         }
 
-        if ("USER".equals(prefix) || "USER".equals(upperTable) || "USERINFO".equals(upperTable)) {
+        // Also handle space-separated key=value pairs if tab split yielded only 1 token with multiple '='
+        if (fields.size() <= 1 && kvSection.indexOf('=') != kvSection.lastIndexOf('=')) {
+            fields.clear();
+            String[] tokens = kvSection.split("\\s+(?=[A-Za-z_][A-Za-z0-9_]*=)");
+            for (String token : tokens) {
+                int eq = token.indexOf('=');
+                if (eq > 0) {
+                    fields.put(token.substring(0, eq).trim().toLowerCase(), token.substring(eq + 1).trim());
+                }
+            }
+        }
+
+        if ("USER".equals(prefix) || "USERINFO".equals(prefix)
+                || "USER".equals(upperTable) || "USERINFO".equals(upperTable)) {
             String pin = firstNonBlank(fields, "pin", "userid");
             String name = firstNonBlank(fields, "name");
             if (pin != null) {

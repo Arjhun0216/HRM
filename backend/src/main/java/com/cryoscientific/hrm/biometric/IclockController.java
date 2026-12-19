@@ -133,7 +133,7 @@ public class IclockController {
     /**
      * Receives attendance logs, real-time logs, user metadata, and operation logs.
      */
-    @PostMapping(value = "/cdata", produces = MediaType.TEXT_PLAIN_VALUE)
+    @PostMapping(value = {"/cdata", "/querydata"}, produces = MediaType.TEXT_PLAIN_VALUE)
     public ResponseEntity<String> receiveData(
             @RequestParam(value = "SN", required = false) String sn,
             @RequestParam(value = "table", required = false) String table,
@@ -254,8 +254,7 @@ public class IclockController {
                 }
                 if (parsed.kind() == AdmsPayloadParser.RecordKind.ATTENDANCE && firstAttDesc == null) {
                     String personName = resolveDisplayName(effectiveSn, parsed.deviceUserId(), linkedEmployeeId, upserted.user().getDeviceUserName());
-                    firstAttDesc = "Name: " + personName + " (Machine ID: " + parsed.deviceUserId() + ")"
-                            + (parsed.deviceLocalTimeRaw() != null ? " at " + parsed.deviceLocalTimeRaw() : "");
+                    firstAttDesc = personName;
                 }
             }
 
@@ -319,8 +318,8 @@ public class IclockController {
             recordMachineLog(effectiveSn, "USER_SYNCED", "POST /iclock/cdata", sourceIp, desc, query, null);
         } else if (firstAttDesc != null && savedLogs > 0) {
             String desc = savedLogs == 1
-                    ? "Attendance push for " + firstAttDesc
-                    : "Attendance push (" + savedLogs + " entries) — latest for " + firstAttDesc;
+                    ? "Attendance punched by " + firstAttDesc
+                    : "Attendance punched by " + firstAttDesc + " (+" + (savedLogs - 1) + " more)";
             recordMachineLog(effectiveSn, "ATTENDANCE_PUNCH", "POST /iclock/cdata", sourceIp, desc, query, null);
         } else if (skippedTemplates > 0 && savedLogs == 0 && operLogs == 0) {
             recordMachineLog(effectiveSn, "TEMPLATE_SKIPPED", "POST /iclock/cdata", sourceIp,
@@ -464,16 +463,23 @@ public class IclockController {
             }
         }
 
-        // Auto-register into Employees + default login account so HR just picks a department in the UI
+        // Update existing auto-created employee name/username if previously placeholder
         if (du.getLinkStatus() != DeviceUser.LinkStatus.LINKED) {
             du = ensureEmployeeFromDeviceUser(du, now);
         } else if (deviceUserName != null && !deviceUserName.isBlank() && du.getInternalEmployeeId() != null) {
-            // If an auto-created employee previously only had a placeholder name, update it when device sends the real name
+            String realName = deviceUserName.trim();
             employeeRepository.findByEmployeeId(du.getInternalEmployeeId()).ifPresent(emp -> {
                 if (emp.getFullName() != null && emp.getFullName().startsWith("Terminal User ")) {
-                    emp.setFullName(deviceUserName.trim());
+                    emp.setFullName(realName);
                     emp.setUpdatedAt(now);
                     employeeRepository.save(emp);
+                    userRepository.findByEmployeeId(emp.getEmployeeId()).ifPresent(acct -> {
+                        String candidate = realName.toLowerCase(Locale.ROOT);
+                        if (!userRepository.existsByUsername(candidate)) {
+                            acct.setUsername(candidate);
+                            userRepository.save(acct);
+                        }
+                    });
                 }
             });
         }

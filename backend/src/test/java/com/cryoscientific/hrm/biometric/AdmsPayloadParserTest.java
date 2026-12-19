@@ -46,6 +46,21 @@ class AdmsPayloadParserTest {
     }
 
     @Test
+    void parsesTabSeparatedUserPrefixAndSpaceSeparatedPairs() {
+        String tabPrefix = "USER\tPIN=2\tName=Ravi Shankar\tPri=0";
+        AdmsPayloadParser.ParsedLine parsedTab = parser.parseLine("OPERLOG", tabPrefix);
+        assertThat(parsedTab.kind()).isEqualTo(AdmsPayloadParser.RecordKind.DEVICE_USER);
+        assertThat(parsedTab.deviceUserId()).isEqualTo("2");
+        assertThat(parsedTab.deviceUserName()).isEqualTo("Ravi Shankar");
+
+        String spacePairs = "USER PIN=3 Name=Meera Pri=0";
+        AdmsPayloadParser.ParsedLine parsedSpace = parser.parseLine("OPERLOG", spacePairs);
+        assertThat(parsedSpace.kind()).isEqualTo(AdmsPayloadParser.RecordKind.DEVICE_USER);
+        assertThat(parsedSpace.deviceUserId()).isEqualTo("3");
+        assertThat(parsedSpace.deviceUserName()).isEqualTo("Meera");
+    }
+
+    @Test
     void blocksBiometricTemplateLines() {
         String fpLine = "FP PIN=101\tFID=0\tTMP=AAAAFAKEFINGERPRINTTEMPLATE==";
         AdmsPayloadParser.ParsedLine parsed = parser.parseLine("OPERLOG", fpLine);

@@ -70,11 +70,7 @@ export function MachineLogsPage() {
     if (l.eventType === 'HEARTBEAT') return false;
     const q = search.trim().toLowerCase();
     const label = (EVENT_TONE[l.eventType]?.label || l.eventType || '').toLowerCase();
-    return !q
-      || label.includes(q)
-      || (l.summary || '').toLowerCase().includes(q)
-      || (l.serialNumber || '').toLowerCase().includes(q)
-      || (l.sourceIp || '').toLowerCase().includes(q);
+    return !q || label.includes(q) || (l.summary || '').toLowerCase().includes(q);
   });
 
   return (
@@ -82,7 +78,7 @@ export function MachineLogsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold text-slate-900">Machine Activity Logs</h1>
-          <p className="text-sm text-slate-500">Readable event history from your ZKTeco ProBio Plus attendance terminal.</p>
+          <p className="text-sm text-slate-500">Clean event log from your ZKTeco ProBio Plus terminal.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <label className="inline-flex items-center gap-2 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 cursor-pointer">
@@ -107,9 +103,8 @@ export function MachineLogsPage() {
               <div key={d.id} className="card px-4 py-3 flex items-center justify-between gap-3 border-l-4 border-l-cryo-600">
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-slate-900 truncate">{d.deviceName}</p>
-                  <p className="text-xs text-slate-500 font-mono">{d.serialNumber} · {d.reportedDeviceIp || 'IP pending'}</p>
-                  <p className="text-[11px] text-slate-400">
-                    FW: {d.firmwareVersion || '—'} · Users: {d.reportedUserCount ?? '—'} · Txns: {d.reportedTransactionCount ?? '—'}
+                  <p className="text-[11px] text-slate-500">
+                    Users on machine: {d.reportedUserCount ?? '—'} · Punches: {d.reportedTransactionCount ?? '—'}
                   </p>
                 </div>
                 <StatusBadge value={online ? 'ONLINE' : 'OFFLINE'} />
@@ -122,7 +117,7 @@ export function MachineLogsPage() {
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-[220px] max-w-sm">
           <Search className="h-4 w-4 text-slate-400 absolute left-3 top-2.5" />
-          <input className="input pl-9" placeholder="Search event type, description, terminal..." value={search} onChange={(e) => setSearch(e.target.value)} />
+          <input className="input pl-9" placeholder="Search event type or description..." value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         <select className="input w-auto" value={eventType} onChange={(e) => setEventType(e.target.value)}>
           <option value="">All Event Types</option>
@@ -137,7 +132,7 @@ export function MachineLogsPage() {
           <EmptyState
             icon={Terminal}
             title="No machine events recorded yet"
-            subtitle="Once the attendance terminal connects, events like handshakes, user registrations, and punches will appear here."
+            subtitle="Events like user syncs, punches, and operations will appear here."
           />
         ) : (
           <div className="overflow-x-auto">
@@ -146,7 +141,6 @@ export function MachineLogsPage() {
                 <tr>
                   <th className="px-5 py-3">Time</th>
                   <th className="px-5 py-3">Event Type</th>
-                  <th className="px-5 py-3">Terminal</th>
                   <th className="px-5 py-3">Description</th>
                 </tr>
               </thead>
@@ -157,11 +151,7 @@ export function MachineLogsPage() {
                     <tr key={l.id} className="hover:bg-cryo-50/40">
                       <td className="px-5 py-3 whitespace-nowrap text-xs text-slate-500">{formatDateTime(l.createdAt)}</td>
                       <td className="px-5 py-3 whitespace-nowrap"><Badge tone={meta.tone}>{meta.label}</Badge></td>
-                      <td className="px-5 py-3 whitespace-nowrap">
-                        <p className="font-mono text-xs font-semibold text-slate-800">{l.serialNumber}</p>
-                        <p className="text-[11px] text-slate-400">{l.sourceIp || '—'}</p>
-                      </td>
-                      <td className="px-5 py-3 text-slate-700">{l.summary}</td>
+                      <td className="px-5 py-3 text-slate-800">{l.summary}</td>
                     </tr>
                   );
                 })}

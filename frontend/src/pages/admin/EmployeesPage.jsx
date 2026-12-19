@@ -370,8 +370,11 @@ export function EmployeesPage() {
             </div>
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {deviceUsers.map((du) => {
+              {[...deviceUsers]
+                .sort((a, b) => Number(a.deviceUserId) - Number(b.deviceUserId) || String(a.deviceUserId).localeCompare(String(b.deviceUserId)))
+                .map((du) => {
                 const isLinked = du.linkStatus === 'LINKED';
+                const linkedLogin = du.internalEmployeeId ? userByEmpId[du.internalEmployeeId] : null;
                 return (
                   <div key={du.id} className="card p-5 flex flex-col justify-between gap-4">
                     <div className="flex items-start gap-3.5">
@@ -385,13 +388,15 @@ export function EmployeesPage() {
                           {du.deviceUserName || `Terminal User #${du.deviceUserId}`}
                         </p>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                          <Badge tone="blue">PIN: {du.deviceUserId}</Badge>
+                          <Badge tone="blue">Machine ID: {du.deviceUserId}</Badge>
                           <StatusBadge value={du.linkStatus} />
                         </div>
-                        <p className="mt-2 text-xs text-slate-500">
-                          Machine: <span className="font-mono">{du.deviceSerialNumber}</span>
-                        </p>
-                        <p className="text-xs text-slate-400">
+                        {linkedLogin && (
+                          <p className="mt-2 text-xs text-slate-700">
+                            Login username: <span className="font-semibold text-cryo-800">{linkedLogin.username}</span>
+                          </p>
+                        )}
+                        <p className="mt-0.5 text-xs text-slate-400">
                           Last seen: {formatDateTime(du.lastSeenOnDeviceAt)}
                         </p>
                       </div>
