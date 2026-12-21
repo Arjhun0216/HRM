@@ -39,7 +39,8 @@ export function LeavesAdminPage() {
     setLoadingBalance(true);
     setBalanceView({ request: req, data: null });
     try {
-      const data = await leaveApi.employeeSummary(req.internalEmployeeId, req.startDate);
+      // Exclude the currently inspected request so approver sees available leave BEFORE approving it
+      const data = await leaveApi.employeeSummary(req.internalEmployeeId, req.startDate, req.id);
       setBalanceView({ request: req, data });
     } catch (err) {
       showToast(getErrorMessage(err, 'Could not fetch leave balance.'), 'error');

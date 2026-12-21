@@ -75,8 +75,13 @@ export const leaveApi = {
   myBalances: (year) => api.get('/me/leave-balances', { params: year ? { year } : {} }).then((r) => r.data),
   apply: (payload) => api.post('/me/leaves', payload).then((r) => r.data),
   listAll: (status) => api.get('/leaves', { params: status ? { status } : {} }).then((r) => r.data),
-  employeeSummary: (employeeId, date) =>
-    api.get(`/leaves/employee-summary/${encodeURIComponent(employeeId)}`, { params: date ? { date } : {} }).then((r) => r.data),
+  employeeSummary: (employeeId, date, excludeRequestId) =>
+    api.get(`/leaves/employee-summary/${encodeURIComponent(employeeId)}`, {
+      params: {
+        ...(date ? { date } : {}),
+        ...(excludeRequestId ? { excludeRequestId } : {}),
+      },
+    }).then((r) => r.data),
   approve: (id, reviewNote) => api.post(`/leaves/${id}/approve`, { reviewNote }).then((r) => r.data),
   reject: (id, reviewNote) => api.post(`/leaves/${id}/reject`, { reviewNote }).then((r) => r.data),
   allocateBalance: (payload) => api.post('/leaves/balances', payload).then((r) => r.data),

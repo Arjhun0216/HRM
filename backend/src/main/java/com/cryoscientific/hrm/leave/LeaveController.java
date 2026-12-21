@@ -151,6 +151,7 @@ public class LeaveController {
     @GetMapping("/api/leaves/employee-summary/{employeeId}")
     public Map<String, Object> employeeSummary(@PathVariable String employeeId,
                                                @RequestParam(required = false) LocalDate date,
+                                               @RequestParam(required = false) String excludeRequestId,
                                                @AuthenticationPrincipal UserPrincipal actor) {
         String empId = employeeId.trim().toUpperCase(Locale.ROOT);
         Employee emp = employeeRepository.findByEmployeeId(empId)
@@ -163,6 +164,11 @@ public class LeaveController {
 
         LocalDate ref = date != null ? date : LocalDate.now();
         List<LeaveRequest> reqs = leaveRequestRepository.findByInternalEmployeeIdOrderByCreatedAtDesc(empId);
+        // When an approver inspects a specific request, exclude that request so they see available leave BEFORE approving it
+        if (excludeRequestId != null && !excludeRequestId.isBlank()) {
+            String ex = excludeRequestId.trim();
+            reqs = reqs.stream().filter(lr -> !ex.equals(lr.getId())).toList();
+        }
         Map<String, Object> summary = LeavePolicy.computeSummary(emp, reqs, ref);
         summary.put("employeeId", emp.getEmployeeId());
         summary.put("fullName", emp.getFullName());

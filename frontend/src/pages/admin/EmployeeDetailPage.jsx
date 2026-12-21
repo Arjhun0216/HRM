@@ -5,10 +5,10 @@ import {
   ResponsiveContainer, PieChart, Pie, Cell, Tooltip, Legend,
   BarChart, Bar, XAxis, YAxis, CartesianGrid,
 } from 'recharts';
-import { reportApi } from '../../api/services';
+import { reportApi, leaveApi } from '../../api/services';
 import { useToast } from '../../context/ToastContext';
 import { getErrorMessage } from '../../api/client';
-import { PageLoader, StatCard, StatusBadge, EmptyState, formatMinutes } from '../../components/Ui';
+import { PageLoader, StatCard, StatusBadge, Badge, EmptyState, formatMinutes } from '../../components/Ui';
 import { ReportHeader, COMPANY_NAME, COMPANY_ADDRESS } from '../../components/ReportHeader';
 
 function defaultRange() {
@@ -54,13 +54,19 @@ export function EmployeeDetailPage() {
   const [from, setFrom] = useState(initial.from);
   const [to, setTo] = useState(initial.to);
   const [report, setReport] = useState(null);
+  const [leaveSummary, setLeaveSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const { showToast } = useToast();
 
   async function load() {
     setLoading(true);
     try {
-      setReport(await reportApi.employee(employeeId, { from, to }));
+      const [rep, lSum] = await Promise.all([
+        reportApi.employee(employeeId, { from, to }),
+        leaveApi.employeeSummary(employeeId).catch(() => null),
+      ]);
+      setReport(rep);
+      setLeaveSummary(lSum);
     } catch (err) {
       showToast(getErrorMessage(err, 'Failed to load employee report.'), 'error');
     } finally {
@@ -140,6 +146,42 @@ export function EmployeeDetailPage() {
             : null}
         />
       </div>
+
+      {/* Available Leave Slots (hidden when downloading/printing PDF report) */}
+      {leaveSummary?.balances?.length > 0 && (
+        <div className="no-print space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-cryo-950">
+              Available Leave Slots ({leaveSummary.leaveYearLabel})
+            </h2>
+            <span className="text-xs text-slate-500">
+              {leaveSummary.leaveYearStart} to {leaveSummary.leaveYearEnd} · {leaveSummary.employeeCategory === 'TRAINEE_INTERN' ? 'Trainee / Intern' : 'Full-Time'}
+            </span>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            {leaveSummary.balances.map((b) => (
+              <div key={b.leaveType} className={`card p-4 border-t-4 ${b.eligible ? 'border-t-sky-500' : 'border-t-slate-300'}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold uppercase tracking-wider text-cryo-900">{b.label}</p>
+                  <Badge tone={b.eligible ? 'blue' : 'slate'}>{b.leaveType}</Badge>
+                </div>
+                {b.eligible ? (
+                  <>
+                    <p className="mt-1.5 text-xl font-bold text-cryo-950">
+                      {b.available} <span className="text-xs font-normal text-slate-500">/ {b.allocated} left</span>
+                    </p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      {b.cycle} · Used: {b.used} · Pending: {b.pending}
+                    </p>
+                  </>
+                ) : (
+                  <p className="mt-2 text-xs font-semibold text-slate-500">{b.cycle}</p>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Formal Printable Employee Attendance Report */}
       <div className="card print-area p-6">
