@@ -87,6 +87,7 @@ public class SecurityConfig {
                                 "/api/employees/**",
                                 "/api/attendance/daily",
                                 "/api/leaves",
+                                "/api/leaves/employee-summary/**",
                                 "/api/dashboard/hr/**",
                                 "/api/reports/**"
                         ).hasAnyRole("HR_ADMIN", "DEPARTMENT_HEAD")

@@ -1,16 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CalendarDays, Check, X } from 'lucide-react';
+import { CalendarDays, Check, X, Info } from 'lucide-react';
 import { employeeApi, leaveApi } from '../../api/services';
 import { useToast } from '../../context/ToastContext';
 import { getErrorMessage } from '../../api/client';
-import { PageLoader, EmptyState, StatusBadge } from '../../components/Ui';
+import { Modal, PageLoader, EmptyState, StatusBadge, Badge } from '../../components/Ui';
 
 export function LeavesAdminPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [items, setItems] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [balanceView, setBalanceView] = useState(null);
+  const [loadingBalance, setLoadingBalance] = useState(false);
   const { showToast } = useToast();
 
   async function load() {
@@ -33,6 +35,20 @@ export function LeavesAdminPage() {
 
   const empMap = Object.fromEntries(employees.map((e) => [e.employeeId, e]));
 
+  async function openLeaveBalance(req) {
+    setLoadingBalance(true);
+    setBalanceView({ request: req, data: null });
+    try {
+      const data = await leaveApi.employeeSummary(req.internalEmployeeId, req.startDate);
+      setBalanceView({ request: req, data });
+    } catch (err) {
+      showToast(getErrorMessage(err, 'Could not fetch leave balance.'), 'error');
+      setBalanceView(null);
+    } finally {
+      setLoadingBalance(false);
+    }
+  }
+
   async function decide(id, approve) {
     const note = window.prompt(approve ? 'Optional approval note:' : 'Reason for rejection:') ?? '';
     try {
@@ -50,7 +66,7 @@ export function LeavesAdminPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-cryo-950">Leave Requests</h1>
-          <p className="text-sm text-slate-500">Requests are sent to both Team Leader and Manager — either one can approve or reject.</p>
+          <p className="text-sm text-slate-500">Click any leave type badge to inspect the employee's available balance (Mar–Feb cycle).</p>
         </div>
         <select className="input w-auto" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
           <option value="">All Statuses</option>
@@ -70,7 +86,7 @@ export function LeavesAdminPage() {
                 <tr>
                   <th className="px-5 py-3">Employee ID</th>
                   <th className="px-5 py-3">Employee Name</th>
-                  <th className="px-5 py-3">Type</th>
+                  <th className="px-5 py-3">Type (click for balance)</th>
                   <th className="px-5 py-3">Dates</th>
                   <th className="px-5 py-3">Days</th>
                   <th className="px-5 py-3">Reason</th>
@@ -92,7 +108,18 @@ export function LeavesAdminPage() {
                           {emp?.fullName || l.internalEmployeeId}
                         </Link>
                       </td>
-                      <td className="px-5 py-3">{l.leaveType}</td>
+                      <td className="px-5 py-3 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => openLeaveBalance(l)}
+                          title="Click to check available leave balance"
+                          className="inline-flex items-center gap-1 hover:scale-105 transition-transform cursor-pointer"
+                        >
+                          <Badge tone={l.leaveType === 'WFH' ? 'cyan' : 'blue'}>
+                            {l.leaveType} <Info className="h-3 w-3 opacity-75" />
+                          </Badge>
+                        </button>
+                      </td>
                       <td className="px-5 py-3 whitespace-nowrap">{l.startDate} → {l.endDate}</td>
                       <td className="px-5 py-3">{l.totalDays}</td>
                       <td className="px-5 py-3 text-slate-600 max-w-xs truncate" title={l.reason}>{l.reason}</td>
@@ -113,6 +140,61 @@ export function LeavesAdminPage() {
           </div>
         )}
       </div>
+
+      {/* Approver Available Leave Balance Modal */}
+      <Modal
+        open={Boolean(balanceView)}
+        onClose={() => setBalanceView(null)}
+        title={balanceView ? `Available Leave Balance — ${balanceView.data?.fullName || balanceView.request.internalEmployeeId}` : ''}
+      >
+        {loadingBalance || !balanceView?.data ? (
+          <PageLoader />
+        ) : (
+          <div className="space-y-4">
+            <div className="rounded-xl bg-sky-50 border border-sky-200 px-4 py-3 text-xs text-cryo-900">
+              <p className="font-semibold">
+                {balanceView.data.fullName} ({balanceView.data.employeeId}) · {balanceView.data.employeeCategory === 'TRAINEE_INTERN' ? 'Trainee / Intern' : 'Full-Time'}
+              </p>
+              <p className="mt-0.5 text-slate-600">
+                Leave Year: <strong>{balanceView.data.leaveYearLabel}</strong> ({balanceView.data.leaveYearStart} to {balanceView.data.leaveYearEnd}) · Requesting <strong>{balanceView.request.totalDays} day(s)</strong> of <strong>{balanceView.request.leaveType}</strong>
+              </p>
+            </div>
+
+            <div className="space-y-2.5">
+              {(balanceView.data.balances || []).map((b) => {
+                const isSelected = b.leaveType === balanceView.request.leaveType;
+                return (
+                  <div
+                    key={b.leaveType}
+                    className={`rounded-xl border p-4 flex items-center justify-between gap-3 ${
+                      isSelected ? 'border-sky-400 bg-sky-50/70 ring-1 ring-sky-300' : 'border-sky-100 bg-white'
+                    }`}
+                  >
+                    <div>
+                      <p className="text-sm font-bold text-cryo-950 flex items-center gap-2">
+                        {b.label}
+                        {isSelected && <Badge tone="blue">Requested</Badge>}
+                      </p>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        {b.eligible ? `${b.cycle} · Used: ${b.used} · Pending: ${b.pending}` : b.cycle}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      {b.eligible ? (
+                        <p className="text-lg font-bold text-cryo-950">
+                          {b.available} <span className="text-xs font-normal text-slate-500">/ {b.allocated}</span>
+                        </p>
+                      ) : (
+                        <Badge tone="slate">Not Eligible</Badge>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

@@ -21,7 +21,7 @@ import java.time.LocalDate;
 public class LeaveRequest {
 
     public enum LeaveType {
-        CASUAL, SICK, EARNED, UNPAID
+        CASUAL, SICK, WFH, EARNED, UNPAID
     }
 
     public enum Status {

@@ -7,7 +7,6 @@ import com.cryoscientific.hrm.department.DepartmentService;
 import com.cryoscientific.hrm.employee.Employee;
 import com.cryoscientific.hrm.employee.EmployeeRepository;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
@@ -19,11 +18,7 @@ import org.springframework.web.bind.annotation.*;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @RestController
@@ -31,7 +26,6 @@ import java.util.stream.Collectors;
 public class LeaveController {
 
     private final LeaveRequestRepository leaveRequestRepository;
-    private final LeaveBalanceRepository leaveBalanceRepository;
     private final EmployeeRepository employeeRepository;
     private final DepartmentService departmentService;
     private final AuditService auditService;
@@ -45,13 +39,6 @@ public class LeaveController {
 
     public record ReviewRequest(String reviewNote) {}
 
-    public record AllocateBalanceRequest(
-            @NotBlank String internalEmployeeId,
-            @Min(2020) int year,
-            @NotNull LeaveRequest.LeaveType leaveType,
-            @Min(0) double allocatedDays
-    ) {}
-
     // --- Employee self-service (/api/me/**) ---
 
     @PostMapping("/api/me/leaves")
@@ -61,20 +48,39 @@ public class LeaveController {
         if (req.endDate().isBefore(req.startDate())) {
             throw ApiException.badRequest("End date cannot be before start date.");
         }
-        double days = ChronoUnit.DAYS.between(req.startDate(), req.endDate()) + 1;
-        int year = req.startDate().getYear();
+        Employee emp = employeeRepository.findByEmployeeId(empId)
+                .orElseThrow(() -> ApiException.notFound("Employee profile not found: " + empId));
 
-        leaveBalanceRepository.findByInternalEmployeeIdAndYearAndLeaveType(empId, year, req.leaveType())
-                .ifPresent(bal -> {
-                    double available = bal.getAllocatedDays() - bal.getUsedDays() - bal.getPendingDays();
-                    if (req.leaveType() != LeaveRequest.LeaveType.UNPAID && days > available) {
-                        throw ApiException.badRequest(
-                                "Insufficient " + req.leaveType() + " balance. Available: " + available + " day(s).");
-                    }
-                    bal.setPendingDays(bal.getPendingDays() + days);
-                    bal.setUpdatedAt(Instant.now());
-                    leaveBalanceRepository.save(bal);
-                });
+        double days = ChronoUnit.DAYS.between(req.startDate(), req.endDate()) + 1;
+        List<LeaveRequest> existing = leaveRequestRepository.findByInternalEmployeeIdOrderByCreatedAtDesc(empId);
+        Map<String, Object> summary = LeavePolicy.computeSummary(emp, existing, req.startDate());
+        boolean wfhEligible = Boolean.TRUE.equals(summary.get("wfhEligible"));
+
+        if (req.leaveType() == LeaveRequest.LeaveType.WFH && !wfhEligible) {
+            throw ApiException.badRequest("Work From Home (WFH) is not eligible for Trainee / Intern accounts.");
+        }
+
+        // Validate against March–Feb yearly quota (CASUAL 24, SICK 10) or Mon–Sun weekly quota (WFH 2)
+        if (req.leaveType() == LeaveRequest.LeaveType.CASUAL
+                || req.leaveType() == LeaveRequest.LeaveType.SICK
+                || req.leaveType() == LeaveRequest.LeaveType.WFH) {
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> balances = (List<Map<String, Object>>) summary.get("balances");
+            Map<String, Object> row = balances.stream()
+                    .filter(b -> req.leaveType().name().equals(b.get("leaveType")))
+                    .findFirst().orElse(null);
+            if (row != null) {
+                double available = ((Number) row.get("available")).doubleValue();
+                if (days > available) {
+                    String cycleLabel = req.leaveType() == LeaveRequest.LeaveType.WFH
+                            ? "this week (Mon–Sun)"
+                            : "leave year " + summary.get("leaveYearLabel") + " (Mar–Feb)";
+                    throw ApiException.badRequest(
+                            "Insufficient " + row.get("label") + " balance for " + cycleLabel
+                                    + ". Available: " + available + " day(s), requested: " + days + " day(s).");
+                }
+            }
+        }
 
         Instant now = Instant.now();
         LeaveRequest saved = leaveRequestRepository.save(LeaveRequest.builder()
@@ -99,14 +105,25 @@ public class LeaveController {
         return leaveRequestRepository.findByInternalEmployeeIdOrderByCreatedAtDesc(requireEmployeeId(principal));
     }
 
-    @GetMapping("/api/me/leave-balances")
-    public List<LeaveBalance> myBalances(@AuthenticationPrincipal UserPrincipal principal,
-                                         @RequestParam(required = false) Integer year) {
-        int targetYear = year != null ? year : LocalDate.now().getYear();
-        return leaveBalanceRepository.findByInternalEmployeeIdAndYear(requireEmployeeId(principal), targetYear);
+    @GetMapping("/api/me/leave-summary")
+    public Map<String, Object> mySummary(@AuthenticationPrincipal UserPrincipal principal,
+                                         @RequestParam(required = false) LocalDate date) {
+        String empId = requireEmployeeId(principal);
+        Employee emp = employeeRepository.findByEmployeeId(empId)
+                .orElseThrow(() -> ApiException.notFound("Employee profile not found: " + empId));
+        LocalDate ref = date != null ? date : LocalDate.now();
+        List<LeaveRequest> reqs = leaveRequestRepository.findByInternalEmployeeIdOrderByCreatedAtDesc(empId);
+        return LeavePolicy.computeSummary(emp, reqs, ref);
     }
 
-    // --- HR_ADMIN endpoints (/api/leaves/**) ---
+    @GetMapping("/api/me/leave-balances")
+    @SuppressWarnings("unchecked")
+    public List<Map<String, Object>> myBalances(@AuthenticationPrincipal UserPrincipal principal) {
+        Map<String, Object> summary = mySummary(principal, null);
+        return (List<Map<String, Object>>) summary.get("balances");
+    }
+
+    // --- Manager & Team Leader endpoints (/api/leaves/**) ---
 
     @GetMapping("/api/leaves")
     public List<LeaveRequest> listAll(@RequestParam(required = false) LeaveRequest.Status status,
@@ -128,6 +145,30 @@ public class LeaveController {
                 .toList();
     }
 
+    /**
+     * Returns policy-based leave summary for any employee (used by Team Leader & Manager when inspecting a leave request).
+     */
+    @GetMapping("/api/leaves/employee-summary/{employeeId}")
+    public Map<String, Object> employeeSummary(@PathVariable String employeeId,
+                                               @RequestParam(required = false) LocalDate date,
+                                               @AuthenticationPrincipal UserPrincipal actor) {
+        String empId = employeeId.trim().toUpperCase(Locale.ROOT);
+        Employee emp = employeeRepository.findByEmployeeId(empId)
+                .orElseThrow(() -> ApiException.notFound("Employee not found: " + empId));
+
+        Optional<Set<String>> scoped = departmentService.resolveScopedDepartmentIds(actor);
+        if (scoped.isPresent() && (emp.getDepartmentId() == null || !scoped.get().contains(emp.getDepartmentId()))) {
+            throw ApiException.forbidden("You can only view leave balances for employees in your department.");
+        }
+
+        LocalDate ref = date != null ? date : LocalDate.now();
+        List<LeaveRequest> reqs = leaveRequestRepository.findByInternalEmployeeIdOrderByCreatedAtDesc(empId);
+        Map<String, Object> summary = LeavePolicy.computeSummary(emp, reqs, ref);
+        summary.put("employeeId", emp.getEmployeeId());
+        summary.put("fullName", emp.getFullName());
+        return summary;
+    }
+
     @PostMapping("/api/leaves/{id}/approve")
     public LeaveRequest approve(@PathVariable String id,
                                 @RequestBody(required = false) ReviewRequest req,
@@ -140,30 +181,6 @@ public class LeaveController {
                                @RequestBody(required = false) ReviewRequest req,
                                @AuthenticationPrincipal UserPrincipal actor) {
         return review(id, LeaveRequest.Status.REJECTED, req, actor);
-    }
-
-    @PostMapping("/api/leaves/balances")
-    public LeaveBalance allocateBalance(@Valid @RequestBody AllocateBalanceRequest req,
-                                        @AuthenticationPrincipal UserPrincipal actor) {
-        String empId = req.internalEmployeeId().trim().toUpperCase(Locale.ROOT);
-        if (!employeeRepository.existsByEmployeeId(empId)) {
-            throw ApiException.badRequest("Employee not found: " + empId);
-        }
-        LeaveBalance bal = leaveBalanceRepository
-                .findByInternalEmployeeIdAndYearAndLeaveType(empId, req.year(), req.leaveType())
-                .orElse(LeaveBalance.builder()
-                        .internalEmployeeId(empId)
-                        .year(req.year())
-                        .leaveType(req.leaveType())
-                        .usedDays(0)
-                        .pendingDays(0)
-                        .build());
-        bal.setAllocatedDays(req.allocatedDays());
-        bal.setUpdatedAt(Instant.now());
-        LeaveBalance saved = leaveBalanceRepository.save(bal);
-        auditService.record(actor, "LEAVE_BALANCE_ALLOCATED", "leave_balances", saved.getId(),
-                Map.of("employeeId", empId, "year", req.year(), "allocated", req.allocatedDays()));
-        return saved;
     }
 
     private LeaveRequest review(String id, LeaveRequest.Status decision, ReviewRequest req, UserPrincipal actor) {
@@ -181,18 +198,6 @@ public class LeaveController {
         if (lr.getStatus() != LeaveRequest.Status.PENDING) {
             throw ApiException.badRequest("Only PENDING leave requests can be reviewed.");
         }
-
-        int year = lr.getStartDate().getYear();
-        leaveBalanceRepository.findByInternalEmployeeIdAndYearAndLeaveType(
-                lr.getInternalEmployeeId(), year, lr.getLeaveType()
-        ).ifPresent(bal -> {
-            bal.setPendingDays(Math.max(0, bal.getPendingDays() - lr.getTotalDays()));
-            if (decision == LeaveRequest.Status.APPROVED) {
-                bal.setUsedDays(bal.getUsedDays() + lr.getTotalDays());
-            }
-            bal.setUpdatedAt(Instant.now());
-            leaveBalanceRepository.save(bal);
-        });
 
         lr.setStatus(decision);
         lr.setReviewedByEmail(actor.email());

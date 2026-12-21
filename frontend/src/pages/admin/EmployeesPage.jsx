@@ -268,10 +268,14 @@ export function EmployeesPage() {
     try {
       const res = await biometricApi.syncDeviceUsers();
       showToast(res.message || 'Sync requested from terminal.', 'success');
+      // Refresh early AND again after the 4s server prune window removes deleted device users
+      window.setTimeout(() => {
+        load();
+      }, 3500);
       window.setTimeout(() => {
         load();
         setSyncing(false);
-      }, 4500);
+      }, 9000);
     } catch (err) {
       showToast(getErrorMessage(err), 'error');
       setSyncing(false);

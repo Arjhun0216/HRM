@@ -82,7 +82,8 @@ export function BiometricPage() {
     try {
       const res = await biometricApi.syncDeviceUsers();
       showToast(res.message || 'User sync queued.', 'success');
-      window.setTimeout(load, 2500);
+      window.setTimeout(load, 3500);
+      window.setTimeout(load, 9000);
     } catch (err) {
       showToast(getErrorMessage(err), 'error');
     }

@@ -794,7 +794,8 @@ public class IclockController {
 
     /**
      * Safely prunes machine users (and linked non-admin employees) that were NOT returned
-     * during the most recent explicit USERINFO sync once an 8-second quiet window passes.
+     * during the most recent explicit USERINFO sync once a short 4-second quiet window passes
+     * (or immediately if the terminal already returned at least reportedUserCount records).
      */
     public void finalizeCompletedSyncSessions() {
         Instant now = Instant.now();
@@ -802,7 +803,11 @@ public class IclockController {
             if (session.pruneDone || session.seenPins.isEmpty()) {
                 return;
             }
-            if (java.time.Duration.between(session.lastUserReceivedAt, now).getSeconds() < 8) {
+            Integer reportedCount = deviceRepository.findBySerialNumber(sn)
+                    .map(Device::getReportedUserCount)
+                    .orElse(null);
+            boolean reachedReported = reportedCount != null && reportedCount > 0 && session.seenPins.size() >= reportedCount;
+            if (!reachedReported && java.time.Duration.between(session.lastUserReceivedAt, now).getSeconds() < 4) {
                 return;
             }
             session.pruneDone = true;
