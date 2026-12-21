@@ -53,3 +53,27 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #38bdf8;
 }
+
+@media print {
+  body {
+    background: #ffffff !important;
+  }
+  aside,
+  header,
+  .no-print {
+    display: none !important;
+  }
+  .lg\:pl-64 {
+    padding-left: 0 !important;
+  }
+  main {
+    max-width: 100% !important;
+    padding: 0 !important;
+  }
+  .print-area {
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+  }
+}

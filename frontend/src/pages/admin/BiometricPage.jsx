@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Fingerprint, Plus, Link2, RefreshCw, Radio } from 'lucide-react';
+import { Fingerprint, Plus, Link2, RefreshCw, Radio, Trash2 } from 'lucide-react';
 import { biometricApi, employeeApi } from '../../api/services';
 import { useToast } from '../../context/ToastContext';
 import { getErrorMessage } from '../../api/client';
@@ -16,6 +16,9 @@ export function BiometricPage() {
   const [devForm, setDevForm] = useState({ serialNumber: '', deviceName: '', model: 'ProBio Plus', location: '' });
   const [mapTarget, setMapTarget] = useState(null);
   const [selectedEmpId, setSelectedEmpId] = useState('');
+  const [resetModal, setResetModal] = useState(false);
+  const [resetText, setResetText] = useState('');
+  const [resetting, setResetting] = useState(false);
   const { showToast } = useToast();
 
   async function load() {
@@ -95,6 +98,24 @@ export function BiometricPage() {
     }
   }
 
+  async function handleResetData(ev) {
+    ev.preventDefault();
+    setResetting(true);
+    try {
+      const res = await biometricApi.resetTestData(resetText.trim());
+      showToast(res.message || 'All test data cleared.', 'success');
+      setResetModal(false);
+      setResetText('');
+      load();
+    } catch (err) {
+      showToast(getErrorMessage(err), 'error');
+    } finally {
+      setResetting(false);
+    }
+  }
+
+  const empNameMap = Object.fromEntries(employees.map((e) => [e.employeeId, e.fullName]));
+
   const tabs = [
     { id: 'devices', label: `Terminals (${devices.length})` },
     { id: 'users', label: `Device User Mapping (${deviceUsers.filter((u) => u.linkStatus === 'UNLINKED').length} unlinked)` },
@@ -112,6 +133,9 @@ export function BiometricPage() {
           <button type="button" onClick={handleHandshake} className="btn-secondary"><Radio className="h-4 w-4 text-sky-500" /> Handshake</button>
           <button type="button" onClick={handleSyncUsers} className="btn-secondary"><Fingerprint className="h-4 w-4 text-sky-500" /> Sync Users</button>
           <button type="button" onClick={load} className="btn-secondary"><RefreshCw className="h-4 w-4" /> Refresh</button>
+          <button type="button" onClick={() => setResetModal(true)} className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-100 inline-flex items-center gap-2 transition">
+            <Trash2 className="h-4 w-4" /> Reset Test Data
+          </button>
           <button type="button" onClick={() => setDevModal(true)} className="btn-primary"><Plus className="h-4 w-4" /> Register Device</button>
         </div>
       </div>
@@ -141,11 +165,11 @@ export function BiometricPage() {
                     <th className="px-5 py-3 text-right">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-sky-100/70">
                   {devices.map((d) => {
                     const online = d.lastHeartbeatAt && (Date.now() - new Date(d.lastHeartbeatAt).getTime() < 5 * 60 * 1000);
                     return (
-                      <tr key={d.id}>
+                      <tr key={d.id} className="hover:bg-sky-50/40">
                         <td className="px-5 py-3"><p className="font-medium text-slate-900">{d.deviceName}</p><p className="text-xs text-slate-500">{d.location || d.model}</p></td>
                         <td className="px-5 py-3 font-mono text-xs">{d.serialNumber}</td>
                         <td className="px-5 py-3 text-xs"><p>{d.firmwareVersion || '—'}</p><p className="text-slate-500">{d.pushProtocolVersion || '—'}</p></td>
@@ -179,18 +203,20 @@ export function BiometricPage() {
                     <th className="px-5 py-3">Device Name</th>
                     <th className="px-5 py-3">Activity</th>
                     <th className="px-5 py-3">Linked Employee ID</th>
+                    <th className="px-5 py-3">Employee Name</th>
                     <th className="px-5 py-3">Status</th>
-                    <th className="px-5 py-3 text-right">Map</th>
+                    <th className="px-5 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-sky-100/70">
                   {deviceUsers.map((u) => (
-                    <tr key={u.id}>
+                    <tr key={u.id} className="hover:bg-sky-50/40">
                       <td className="px-5 py-3 font-mono text-xs">{u.deviceSerialNumber}</td>
                       <td className="px-5 py-3 font-semibold">{u.deviceUserId}</td>
                       <td className="px-5 py-3 text-slate-600">{u.deviceUserName || '—'}</td>
                       <td className="px-5 py-3 text-xs">{u.lastPunchAt ? <span className="text-emerald-700 font-semibold">Has Logged In</span> : <span className="text-sky-700 font-medium">Registered on Machine</span>}</td>
                       <td className="px-5 py-3 font-mono text-cryo-700">{u.internalEmployeeId || '—'}</td>
+                      <td className="px-5 py-3 font-medium text-cryo-950">{u.internalEmployeeId ? (empNameMap[u.internalEmployeeId] || '—') : '—'}</td>
                       <td className="px-5 py-3"><StatusBadge value={u.linkStatus} /></td>
                       <td className="px-5 py-3 text-right space-x-2 whitespace-nowrap">
                         <button type="button" onClick={() => { setMapTarget(u); setSelectedEmpId(u.internalEmployeeId || employees[0]?.employeeId || ''); }}
@@ -205,10 +231,22 @@ export function BiometricPage() {
                             } catch (err) {
                               showToast(getErrorMessage(err), 'error');
                             }
-                          }} className="rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100">
+                          }} className="rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100">
                             Unlink
                           </button>
                         )}
+                        <button type="button" title="Remove from website list" onClick={async () => {
+                          if (!window.confirm(`Remove Machine ID ${u.deviceUserId} from the website?`)) return;
+                          try {
+                            await biometricApi.deleteDeviceUser(u.id);
+                            showToast(`Removed Machine ID ${u.deviceUserId}.`, 'success');
+                            load();
+                          } catch (err) {
+                            showToast(getErrorMessage(err), 'error');
+                          }
+                        }} className="rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100">
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
                       </td>
                     </tr>
                   ))}
@@ -226,19 +264,21 @@ export function BiometricPage() {
                   <tr>
                     <th className="px-4 py-3">SN</th>
                     <th className="px-4 py-3">UID</th>
-                    <th className="px-4 py-3">Employee</th>
+                    <th className="px-4 py-3">Employee ID</th>
+                    <th className="px-4 py-3">Employee Name</th>
                     <th className="px-4 py-3">Device Time (Raw)</th>
                     <th className="px-4 py-3">Status/Verify</th>
                     <th className="px-4 py-3">Raw Payload</th>
                     <th className="px-4 py-3">Received</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-sky-100/70">
                   {logs.map((l) => (
-                    <tr key={l.id}>
+                    <tr key={l.id} className="hover:bg-sky-50/40">
                       <td className="px-4 py-2.5 font-mono">{l.deviceSerialNumber}</td>
                       <td className="px-4 py-2.5">{l.deviceUserId || '—'}</td>
-                      <td className="px-4 py-2.5">{l.internalEmployeeId || <StatusBadge value="UNLINKED" />}</td>
+                      <td className="px-4 py-2.5 font-mono">{l.internalEmployeeId || <StatusBadge value="UNLINKED" />}</td>
+                      <td className="px-4 py-2.5 font-medium text-cryo-950">{l.internalEmployeeId ? (empNameMap[l.internalEmployeeId] || '—') : '—'}</td>
                       <td className="px-4 py-2.5 font-mono">{l.deviceLocalTimeRaw || '—'}</td>
                       <td className="px-4 py-2.5">{l.punchStatusRaw ?? '—'} / {l.verifyTypeRaw ?? '—'}</td>
                       <td className="px-4 py-2.5 font-mono max-w-xs truncate text-slate-500" title={l.rawPayload}>{l.rawPayload}</td>
@@ -281,6 +321,34 @@ export function BiometricPage() {
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setMapTarget(null)} className="btn-secondary">Cancel</button>
             <button type="submit" className="btn-primary">Save Mapping</button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal open={resetModal} onClose={() => { setResetModal(false); setResetText(''); }} title="Reset All Users & Logs for Fresh Testing">
+        <form onSubmit={handleResetData} className="space-y-4">
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 space-y-1">
+            <p className="font-semibold">This will permanently remove:</p>
+            <ul className="list-disc list-inside text-xs space-y-0.5">
+              <li>All employees and non-admin login accounts</li>
+              <li>All synced Machine Users (<code>device_users</code>)</li>
+              <li>All attendance logs, daily summaries, machine logs, and leave records</li>
+            </ul>
+          </div>
+          <p className="text-xs text-slate-600">
+            Your <strong>HR_ADMIN login</strong>, <strong>registered terminal</strong> (stamps reset to <code>0</code>), and <strong>departments</strong> will be kept.
+            A fresh user sync will be queued immediately.
+          </p>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Type <strong>RESET</strong> to confirm</label>
+            <input required className="input font-mono uppercase" placeholder="RESET" value={resetText} onChange={(e) => setResetText(e.target.value)} />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => { setResetModal(false); setResetText(''); }} className="btn-secondary">Cancel</button>
+            <button type="submit" disabled={resetText.trim() !== 'RESET' || resetting} className="btn-danger">
+              <Trash2 className="h-4 w-4" />
+              {resetting ? 'Resetting...' : 'Reset Everything'}
+            </button>
           </div>
         </form>
       </Modal>

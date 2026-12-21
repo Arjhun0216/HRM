@@ -7,10 +7,11 @@ import { AppLayout } from './layouts/AppLayout';
 import { LoginPage } from './pages/LoginPage';
 import { AdminDashboardPage } from './pages/admin/AdminDashboardPage';
 import { DepartmentsPage } from './pages/admin/DepartmentsPage';
+import { DepartmentDetailPage } from './pages/admin/DepartmentDetailPage';
 import { EmployeesPage } from './pages/admin/EmployeesPage';
+import { EmployeeDetailPage } from './pages/admin/EmployeeDetailPage';
 import { AttendancePage } from './pages/admin/AttendancePage';
 import { LeavesAdminPage } from './pages/admin/LeavesAdminPage';
-import { AuditLogsPage } from './pages/admin/AuditLogsPage';
 import { MachineLogsPage } from './pages/admin/MachineLogsPage';
 import { BiometricPage } from './pages/admin/BiometricPage';
 import { EmployeeDashboardPage } from './pages/employee/EmployeeDashboardPage';
@@ -54,13 +55,14 @@ export default function App() {
               <Route path="/admin" element={<AppLayout variant="admin" />}>
                 <Route index element={<AdminDashboardPage />} />
                 <Route path="employees" element={<EmployeesPage />} />
+                <Route path="employees/:employeeId" element={<EmployeeDetailPage />} />
                 <Route path="departments" element={<DepartmentsPage />} />
+                <Route path="departments/:id" element={<DepartmentDetailPage />} />
                 <Route path="attendance" element={<AttendancePage />} />
                 <Route path="leaves" element={<LeavesAdminPage />} />
                 {/* Manager-only system pages */}
                 <Route element={<RequireRoles roles={['HR_ADMIN']} />}>
                   <Route path="biometric" element={<BiometricPage />} />
-                  <Route path="audit-logs" element={<AuditLogsPage />} />
                   <Route path="machine-logs" element={<MachineLogsPage />} />
                 </Route>
               </Route>

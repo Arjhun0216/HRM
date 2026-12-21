@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Plus, Pencil, Trash2, Building2, Crown, Users } from 'lucide-react';
 import { departmentApi, employeeApi } from '../../api/services';
 import { useAuth } from '../../context/AuthContext';
@@ -13,7 +14,7 @@ export function DepartmentsPage() {
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
-  const [form, setForm] = useState({ name: '', description: '', headEmployeeId: '' });
+  const [form, setForm] = useState({ name: '', headEmployeeId: '' });
   const { showToast } = useToast();
 
   async function load() {
@@ -33,7 +34,7 @@ export function DepartmentsPage() {
 
   function openCreate() {
     setEditingId(null);
-    setForm({ name: '', description: '', headEmployeeId: '' });
+    setForm({ name: '', headEmployeeId: '' });
     setModalOpen(true);
   }
 
@@ -41,7 +42,6 @@ export function DepartmentsPage() {
     setEditingId(d.id);
     setForm({
       name: d.name || '',
-      description: d.description || '',
       headEmployeeId: d.headEmployeeId || '',
     });
     setModalOpen(true);
@@ -51,7 +51,6 @@ export function DepartmentsPage() {
     e.preventDefault();
     const payload = {
       name: form.name.trim(),
-      description: form.description.trim() || null,
       headEmployeeId: form.headEmployeeId.trim() || '',
     };
     try {
@@ -119,8 +118,10 @@ export function DepartmentsPage() {
                 {items.map((d) => (
                   <tr key={d.id} className="hover:bg-sky-50/50 transition-colors">
                     <td className="px-5 py-3.5">
-                      <p className="font-semibold text-cryo-950">{d.name}</p>
-                      <p className="text-xs text-slate-500 font-mono">{d.code}{d.description ? ` · ${d.description}` : ''}</p>
+                      <Link to={`/admin/departments/${d.id}`} className="font-semibold text-cryo-950 hover:text-sky-700 hover:underline">
+                        {d.name}
+                      </Link>
+                      <p className="text-xs text-slate-500 font-mono">{d.code}</p>
                     </td>
                     <td className="px-5 py-3.5">
                       {d.headEmployeeId ? (
@@ -192,16 +193,6 @@ export function DepartmentsPage() {
             <p className="mt-1 text-xs text-slate-500">
               This employee will automatically get <strong>Department Head</strong> access to view their department's team, attendance, and leave requests.
             </p>
-          </div>
-          <div>
-            <label htmlFor="deptDesc" className="block text-sm font-medium text-cryo-900 mb-1">Description (optional)</label>
-            <input
-              id="deptDesc"
-              className="input"
-              placeholder="Brief responsibility summary"
-              value={form.description}
-              onChange={(e) => setForm({ ...form, description: e.target.value })}
-            />
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setModalOpen(false)} className="btn-secondary">Cancel</button>

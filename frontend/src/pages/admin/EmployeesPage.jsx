@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Plus, Pencil, Trash2, UserPlus, Search, Users,
   Fingerprint, RefreshCw, Link2, CheckCircle2, Clock,
@@ -12,9 +13,7 @@ import { Modal, PageLoader, EmptyState, StatusBadge, Badge, formatDateTime } fro
 const EMPTY_EMP = {
   employeeId: '', fullName: '', email: '', phone: '', departmentId: '', designation: '',
   joiningDate: new Date().toISOString().slice(0, 10),
-  employmentType: 'FULL_TIME', employmentStatus: 'ACTIVE', reportingManagerId: '',
   machineUserRecordId: '',
-  ecName: '', ecRel: '', ecPhone: '',
   street: '', city: '', state: '', postalCode: '', country: 'India',
   bankAccountNumber: '', bankName: '', bankBranchName: '', bankIfscCode: '',
 };
@@ -120,10 +119,8 @@ export function EmployeesPage() {
     setForm({
       employeeId: e.employeeId || '', fullName: e.fullName || '', email: e.email || '',
       phone: e.phone || '', departmentId: e.departmentId || '', designation: e.designation || '',
-      joiningDate: e.joiningDate || '', employmentType: e.employmentType || 'FULL_TIME',
-      employmentStatus: e.employmentStatus || 'ACTIVE', reportingManagerId: e.reportingManagerId || '',
+      joiningDate: e.joiningDate || new Date().toISOString().slice(0, 10),
       machineUserRecordId: '',
-      ecName: e.emergencyContact?.name || '', ecRel: e.emergencyContact?.relationship || '', ecPhone: e.emergencyContact?.phone || '',
       street: e.address?.street || '', city: e.address?.city || '', state: e.address?.state || '',
       postalCode: e.address?.postalCode || '', country: e.address?.country || 'India',
       bankAccountNumber: e.bankDetails?.accountNumber || '',
@@ -153,11 +150,9 @@ export function EmployeesPage() {
     const hasBank = form.bankAccountNumber || form.bankName || form.bankBranchName || form.bankIfscCode;
     const payload = {
       employeeId: form.employeeId, fullName: form.fullName, email: form.email, phone: form.phone,
-      departmentId: form.departmentId, designation: form.designation, joiningDate: form.joiningDate,
-      employmentType: form.employmentType, employmentStatus: form.employmentStatus,
-      reportingManagerId: form.reportingManagerId || null,
+      departmentId: form.departmentId, designation: form.designation,
+      joiningDate: form.joiningDate || null,
       machineUserRecordId: form.machineUserRecordId || null,
-      emergencyContact: form.ecName ? { name: form.ecName, relationship: form.ecRel, phone: form.ecPhone } : null,
       address: (form.street || form.city || form.state || form.postalCode)
         ? { street: form.street, city: form.city, state: form.state, postalCode: form.postalCode, country: form.country }
         : null,
@@ -251,6 +246,17 @@ export function EmployeesPage() {
     try {
       await biometricApi.unlinkDeviceUser(du.id);
       showToast(`Machine ID ${du.deviceUserId} unlinked and now available.`, 'success');
+      load();
+    } catch (err) {
+      showToast(getErrorMessage(err), 'error');
+    }
+  }
+
+  async function handleDeleteDeviceUser(du) {
+    if (!window.confirm(`Remove Machine ID ${du.deviceUserId} (${du.deviceUserName || 'Unnamed'}) from the website list?`)) return;
+    try {
+      await biometricApi.deleteDeviceUser(du.id);
+      showToast(`Removed Machine ID ${du.deviceUserId}.`, 'success');
       load();
     } catch (err) {
       showToast(getErrorMessage(err), 'error');
@@ -357,15 +363,15 @@ export function EmployeesPage() {
                       return (
                         <tr key={e.id} className="hover:bg-sky-50/40">
                           <td className="px-5 py-3">
-                        <p className="font-mono font-semibold text-cryo-700">{e.employeeId}</p>
+                        <Link to={`/admin/employees/${encodeURIComponent(e.employeeId)}`} className="font-mono font-semibold text-cryo-700 hover:underline">{e.employeeId}</Link>
                         {machineUserByEmpId[e.employeeId] && (
-                          <span className="mt-0.5 inline-block rounded bg-sky-50 border border-sky-200 px-1.5 py-0.5 text-[10px] font-semibold text-cryo-800 font-mono">
+                          <span className="mt-0.5 block w-fit rounded bg-sky-50 border border-sky-200 px-1.5 py-0.5 text-[10px] font-semibold text-cryo-800 font-mono">
                             Machine ID: {machineUserByEmpId[e.employeeId].deviceUserId}
                           </span>
                         )}
                       </td>
                           <td className="px-5 py-3">
-                            <p className="font-medium text-slate-900">{e.fullName}</p>
+                            <Link to={`/admin/employees/${encodeURIComponent(e.employeeId)}`} className="font-medium text-cryo-950 hover:text-sky-700 hover:underline">{e.fullName}</Link>
                             <p className="text-xs text-slate-500">{e.email}</p>
                           </td>
                           <td className="px-5 py-3">
@@ -506,9 +512,17 @@ export function EmployeesPage() {
                           <button
                             type="button"
                             onClick={() => handleUnlink(du)}
-                            className="font-semibold text-rose-700 underline hover:text-rose-900"
+                            className="font-semibold text-amber-800 underline hover:text-amber-950"
                           >
                             Unlink
+                          </button>
+                          <button
+                            type="button"
+                            title="Remove from website list"
+                            onClick={() => handleDeleteDeviceUser(du)}
+                            className="text-rose-700 hover:text-rose-900"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         </div>
                       </div>
@@ -523,6 +537,14 @@ export function EmployeesPage() {
                           className="btn-secondary text-xs px-3 py-2"
                         >
                           <Link2 className="h-3.5 w-3.5" /> Link
+                        </button>
+                        <button
+                          type="button"
+                          title="Remove from website list"
+                          onClick={() => handleDeleteDeviceUser(du)}
+                          className="rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-2 text-rose-700 hover:bg-rose-100"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
                     )}
@@ -601,18 +623,15 @@ export function EmployeesPage() {
               <input className="input" placeholder="Staff" value={form.designation} onChange={(e) => setForm({ ...form, designation: e.target.value })} /></div>
             <div><label className="block text-sm font-medium text-slate-700 mb-1">Joining Date</label>
               <input type="date" required className="input" value={form.joiningDate} onChange={(e) => setForm({ ...form, joiningDate: e.target.value })} /></div>
-            <div><label className="block text-sm font-medium text-slate-700 mb-1">Employment Type</label>
-              <select className="input" value={form.employmentType} onChange={(e) => setForm({ ...form, employmentType: e.target.value })}>
-                <option value="FULL_TIME">Full Time</option><option value="PART_TIME">Part Time</option>
-                <option value="CONTRACT">Contract</option><option value="INTERN">Intern</option>
-              </select></div>
-            <div><label className="block text-sm font-medium text-slate-700 mb-1">Status</label>
-              <select className="input" value={form.employmentStatus} onChange={(e) => setForm({ ...form, employmentStatus: e.target.value })}>
-                <option value="ACTIVE">Active</option><option value="ON_NOTICE">On Notice</option>
-                <option value="INACTIVE">Inactive</option><option value="TERMINATED">Terminated</option>
-              </select></div>
-            <div><label className="block text-sm font-medium text-slate-700 mb-1">Reporting Manager ID</label>
-              <input className="input" placeholder="Optional" value={form.reportingManagerId} onChange={(e) => setForm({ ...form, reportingManagerId: e.target.value })} /></div>
+          </div>
+
+          <p className="text-xs font-semibold uppercase tracking-wider text-cryo-800 pt-2">Address</p>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <input className="input sm:col-span-2" placeholder="Street" value={form.street} onChange={(e) => setForm({ ...form, street: e.target.value })} />
+            <input className="input" placeholder="City" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
+            <input className="input" placeholder="State" value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} />
+            <input className="input" placeholder="Postal Code" value={form.postalCode} onChange={(e) => setForm({ ...form, postalCode: e.target.value })} />
+            <input className="input" placeholder="Country" value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} />
           </div>
 
           <p className="text-xs font-semibold uppercase tracking-wider text-cryo-800 pt-2">Bank Details</p>
@@ -621,22 +640,6 @@ export function EmployeesPage() {
             <input className="input" placeholder="Bank Name" value={form.bankName} onChange={(e) => setForm({ ...form, bankName: e.target.value })} />
             <input className="input" placeholder="Branch Name" value={form.bankBranchName} onChange={(e) => setForm({ ...form, bankBranchName: e.target.value })} />
             <input className="input uppercase font-mono" placeholder="IFSC Code (e.g., SBIN0001234)" value={form.bankIfscCode} onChange={(e) => setForm({ ...form, bankIfscCode: e.target.value })} />
-          </div>
-
-          <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 pt-2">Emergency Contact</p>
-          <div className="grid sm:grid-cols-3 gap-3">
-            <input className="input" placeholder="Contact name" value={form.ecName} onChange={(e) => setForm({ ...form, ecName: e.target.value })} />
-            <input className="input" placeholder="Relationship" value={form.ecRel} onChange={(e) => setForm({ ...form, ecRel: e.target.value })} />
-            <input className="input" placeholder="Phone" value={form.ecPhone} onChange={(e) => setForm({ ...form, ecPhone: e.target.value })} />
-          </div>
-
-          <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 pt-2">Address</p>
-          <div className="grid sm:grid-cols-2 gap-3">
-            <input className="input sm:col-span-2" placeholder="Street" value={form.street} onChange={(e) => setForm({ ...form, street: e.target.value })} />
-            <input className="input" placeholder="City" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
-            <input className="input" placeholder="State" value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} />
-            <input className="input" placeholder="Postal Code" value={form.postalCode} onChange={(e) => setForm({ ...form, postalCode: e.target.value })} />
-            <input className="input" placeholder="Country" value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} />
           </div>
 
           <div className="flex justify-end gap-2 pt-2">

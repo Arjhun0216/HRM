@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import {
   LayoutDashboard, Users, Building2, Clock, CalendarDays,
-  ShieldCheck, Terminal, Fingerprint, UserCircle2, LogOut, KeyRound, Menu, X, Snowflake,
+  Terminal, Fingerprint, UserCircle2, LogOut, KeyRound, Menu, X, Snowflake,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -19,11 +19,10 @@ const MANAGER_NAV = [
   { to: '/admin/leaves', label: 'Leave Requests', icon: CalendarDays },
   { to: '/admin/biometric', label: 'Terminals & Users', icon: Fingerprint },
   { to: '/admin/machine-logs', label: 'Machine Logs', icon: Terminal },
-  { to: '/admin/audit-logs', label: 'Activity Logs', icon: ShieldCheck },
 ];
 
 const DEPT_HEAD_NAV = [
-  { to: '/admin', label: 'Department Dashboard', icon: LayoutDashboard, end: true },
+  { to: '/admin', label: 'Team Dashboard', icon: LayoutDashboard, end: true },
   { to: '/admin/employees', label: 'My Team', icon: Users },
   { to: '/admin/departments', label: 'My Department', icon: Building2 },
   { to: '/admin/attendance', label: 'Team Attendance', icon: Clock },
@@ -51,7 +50,7 @@ export function AppLayout({ variant }) {
   const portalLabel = isManager
     ? 'Manager · All Departments'
     : isDeptHead
-      ? 'Department Head'
+      ? 'Team Leader'
       : 'Employee Portal';
 
   async function handlePwSubmit(e) {

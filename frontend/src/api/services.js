@@ -45,6 +45,10 @@ export const biometricApi = {
     api.post(`/biometric/device-users/${id}/map`, { internalEmployeeId }).then((r) => r.data),
   unlinkDeviceUser: (id) =>
     api.post(`/biometric/device-users/${id}/unlink`).then((r) => r.data),
+  deleteDeviceUser: (id) =>
+    api.delete(`/biometric/device-users/${id}`),
+  resetTestData: (confirm) =>
+    api.post('/biometric/reset-test-data', { confirm }).then((r) => r.data),
   listRawLogs: () => api.get('/biometric/attendance-logs').then((r) => r.data),
   listMachineLogs: (params) => api.get('/biometric/machine-logs', { params }).then((r) => r.data),
 };
@@ -77,4 +81,11 @@ export const leaveApi = {
 
 export const auditApi = {
   list: () => api.get('/audit-logs').then((r) => r.data),
+};
+
+export const reportApi = {
+  department: (departmentId, params) =>
+    api.get(`/reports/department/${departmentId}`, { params }).then((r) => r.data),
+  employee: (employeeId, params) =>
+    api.get(`/reports/employee/${encodeURIComponent(employeeId)}`, { params }).then((r) => r.data),
 };

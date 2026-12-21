@@ -76,7 +76,7 @@ export function StatusBadge({ value }) {
     OFFLINE: 'red',
     LOGOUT: 'blue',
   };
-  const label = value === 'HR_ADMIN' ? 'MANAGER' : value === 'DEPARTMENT_HEAD' ? 'DEPT HEAD' : (value || '-');
+  const label = value === 'HR_ADMIN' ? 'MANAGER' : value === 'DEPARTMENT_HEAD' ? 'TEAM LEAD' : (value || '-');
   return <Badge tone={map[value] || 'slate'}>{label}</Badge>;
 }
 
