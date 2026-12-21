@@ -12,17 +12,24 @@ import { AttendancePage } from './pages/admin/AttendancePage';
 import { LeavesAdminPage } from './pages/admin/LeavesAdminPage';
 import { AuditLogsPage } from './pages/admin/AuditLogsPage';
 import { MachineLogsPage } from './pages/admin/MachineLogsPage';
+import { BiometricPage } from './pages/admin/BiometricPage';
 import { EmployeeDashboardPage } from './pages/employee/EmployeeDashboardPage';
 import { EmployeeProfilePage } from './pages/employee/EmployeeProfilePage';
 import { EmployeeAttendancePage } from './pages/employee/EmployeeAttendancePage';
 import { EmployeeLeavesPage } from './pages/employee/EmployeeLeavesPage';
 import { ChangePasswordPage } from './pages/employee/ChangePasswordPage';
 
-function RequireRole({ role }) {
+function isAdminPortalRole(role) {
+  return role === 'HR_ADMIN' || role === 'DEPARTMENT_HEAD';
+}
+
+function RequireRoles({ roles }) {
   const { user, loading, isAuthenticated } = useAuth();
   if (loading) return <FullLoader />;
   if (!isAuthenticated) return <Navigate to="/login" replace />;
-  if (user.role !== role) return <Navigate to={user.role === 'HR_ADMIN' ? '/admin' : '/employee'} replace />;
+  if (!roles.includes(user.role)) {
+    return <Navigate to={isAdminPortalRole(user.role) ? '/admin' : '/employee'} replace />;
+  }
   return <Outlet />;
 }
 
@@ -30,7 +37,7 @@ function HomeRedirect() {
   const { user, loading, isAuthenticated } = useAuth();
   if (loading) return <FullLoader />;
   if (!isAuthenticated) return <Navigate to="/login" replace />;
-  return <Navigate to={user.role === 'HR_ADMIN' ? '/admin' : '/employee'} replace />;
+  return <Navigate to={isAdminPortalRole(user.role) ? '/admin' : '/employee'} replace />;
 }
 
 export default function App() {
@@ -42,19 +49,25 @@ export default function App() {
             <Route path="/" element={<HomeRedirect />} />
             <Route path="/login" element={<LoginPage />} />
 
-            <Route element={<RequireRole role="HR_ADMIN" />}>
+            {/* Manager (HR_ADMIN) & Department Head portal */}
+            <Route element={<RequireRoles roles={['HR_ADMIN', 'DEPARTMENT_HEAD']} />}>
               <Route path="/admin" element={<AppLayout variant="admin" />}>
                 <Route index element={<AdminDashboardPage />} />
                 <Route path="employees" element={<EmployeesPage />} />
                 <Route path="departments" element={<DepartmentsPage />} />
                 <Route path="attendance" element={<AttendancePage />} />
                 <Route path="leaves" element={<LeavesAdminPage />} />
-                <Route path="audit-logs" element={<AuditLogsPage />} />
-                <Route path="machine-logs" element={<MachineLogsPage />} />
+                {/* Manager-only system pages */}
+                <Route element={<RequireRoles roles={['HR_ADMIN']} />}>
+                  <Route path="biometric" element={<BiometricPage />} />
+                  <Route path="audit-logs" element={<AuditLogsPage />} />
+                  <Route path="machine-logs" element={<MachineLogsPage />} />
+                </Route>
               </Route>
             </Route>
 
-            <Route element={<RequireRole role="EMPLOYEE" />}>
+            {/* Employee self-service portal */}
+            <Route element={<RequireRoles roles={['EMPLOYEE']} />}>
               <Route path="/employee" element={<AppLayout variant="employee" />}>
                 <Route index element={<EmployeeDashboardPage />} />
                 <Route path="profile" element={<EmployeeProfilePage />} />

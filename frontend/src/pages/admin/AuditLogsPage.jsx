@@ -20,7 +20,7 @@ export function AuditLogsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold text-slate-900">Security Audit Logs</h1>
+        <h1 className="text-2xl font-bold text-cryo-950">Security Audit Logs</h1>
         <p className="text-sm text-slate-500">Immutable record of administrative actions, overrides, and approvals.</p>
       </div>
       <div className="card overflow-hidden">
@@ -29,7 +29,7 @@ export function AuditLogsPage() {
         ) : (
           <div className="overflow-x-auto">
             <table className="min-w-full text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200 text-left uppercase text-slate-500">
+              <thead className="table-head">
                 <tr>
                   <th className="px-4 py-3">Time</th>
                   <th className="px-4 py-3">Action</th>

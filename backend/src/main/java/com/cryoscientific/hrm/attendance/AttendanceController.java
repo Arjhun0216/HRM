@@ -2,6 +2,9 @@ package com.cryoscientific.hrm.attendance;
 
 import com.cryoscientific.hrm.auth.UserPrincipal;
 import com.cryoscientific.hrm.common.ApiException;
+import com.cryoscientific.hrm.department.DepartmentService;
+import com.cryoscientific.hrm.employee.Employee;
+import com.cryoscientific.hrm.employee.EmployeeRepository;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -15,6 +18,9 @@ import java.time.YearMonth;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @RestController
 @RequiredArgsConstructor
@@ -22,6 +28,8 @@ public class AttendanceController {
 
     private final AttendanceService attendanceService;
     private final AttendanceDailyRepository attendanceDailyRepository;
+    private final DepartmentService departmentService;
+    private final EmployeeRepository employeeRepository;
 
     public record OverrideRequest(
             @NotNull AttendanceDaily.Status status,
@@ -39,9 +47,22 @@ public class AttendanceController {
     }
 
     @GetMapping("/api/attendance/daily")
-    public List<AttendanceDaily> dailyForOrg(@RequestParam(required = false) LocalDate date) {
+    public List<AttendanceDaily> dailyForOrg(@RequestParam(required = false) LocalDate date,
+                                             @AuthenticationPrincipal UserPrincipal actor) {
         LocalDate target = date != null ? date : LocalDate.now(attendanceService.getOrgZone());
-        return attendanceDailyRepository.findByDate(target);
+        List<AttendanceDaily> all = attendanceDailyRepository.findByDate(target);
+        Optional<Set<String>> scoped = departmentService.resolveScopedDepartmentIds(actor);
+        if (scoped.isEmpty()) {
+            return all;
+        }
+        Set<String> allowedDepts = scoped.get();
+        Set<String> allowedEmpIds = employeeRepository.findAll().stream()
+                .filter(e -> e.getDepartmentId() != null && allowedDepts.contains(e.getDepartmentId()))
+                .map(Employee::getEmployeeId)
+                .collect(Collectors.toSet());
+        return all.stream()
+                .filter(d -> allowedEmpIds.contains(d.getInternalEmployeeId()))
+                .toList();
     }
 
     @PostMapping("/api/attendance/daily/{id}/override")

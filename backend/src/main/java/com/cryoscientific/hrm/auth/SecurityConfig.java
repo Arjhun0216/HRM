@@ -81,7 +81,22 @@ public class SecurityConfig {
                         // ZKTeco ADMS device endpoints use device verification inside IclockController
                         .requestMatchers("/iclock/**").permitAll()
 
-                        // HR_ADMIN only modules
+                        // Manager (HR_ADMIN) & Department Head read-scoped endpoints
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/departments/**",
+                                "/api/employees/**",
+                                "/api/attendance/daily",
+                                "/api/leaves",
+                                "/api/dashboard/hr/**"
+                        ).hasAnyRole("HR_ADMIN", "DEPARTMENT_HEAD")
+
+                        // Leave approvals allowed for Manager & Department Head (controller scopes to department)
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/leaves/*/approve",
+                                "/api/leaves/*/reject"
+                        ).hasAnyRole("HR_ADMIN", "DEPARTMENT_HEAD")
+
+                        // HR_ADMIN (Manager) only modules & mutations
                         .requestMatchers(
                                 "/api/departments/**",
                                 "/api/employees/**",

@@ -3,8 +3,10 @@ import { Loader2, X } from 'lucide-react';
 
 export function FullLoader({ label = 'Loading CryoHRM...' }) {
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center gap-3 text-slate-600">
-      <Loader2 className="h-8 w-8 animate-spin text-cryo-600" />
+    <div className="min-h-screen flex flex-col items-center justify-center gap-3 text-cryo-800">
+      <div className="rounded-2xl bg-white/90 border border-sky-200 p-4 shadow-frost">
+        <Loader2 className="h-8 w-8 animate-spin text-sky-500" />
+      </div>
       <p className="text-sm font-medium">{label}</p>
     </div>
   );
@@ -12,8 +14,8 @@ export function FullLoader({ label = 'Loading CryoHRM...' }) {
 
 export function PageLoader() {
   return (
-    <div className="flex items-center justify-center py-20 text-slate-500 gap-2 text-sm">
-      <Loader2 className="h-5 w-5 animate-spin text-cryo-600" />
+    <div className="flex items-center justify-center py-20 text-cryo-700 gap-2.5 text-sm font-medium">
+      <Loader2 className="h-5 w-5 animate-spin text-sky-500" />
       Loading...
     </div>
   );
@@ -22,8 +24,12 @@ export function PageLoader() {
 export function EmptyState({ icon: Icon, title, subtitle }) {
   return (
     <div className="flex flex-col items-center justify-center py-12 px-4 text-center text-slate-500">
-      {Icon && <Icon className="h-10 w-10 text-slate-300 mb-3" />}
-      <p className="text-sm font-semibold text-slate-700">{title}</p>
+      {Icon && (
+        <div className="mb-3 rounded-2xl bg-sky-50 border border-sky-200/80 p-3 text-sky-400">
+          <Icon className="h-7 w-7" />
+        </div>
+      )}
+      <p className="text-sm font-semibold text-cryo-900">{title}</p>
       {subtitle && <p className="mt-1 text-xs text-slate-500 max-w-sm">{subtitle}</p>}
     </div>
   );
@@ -31,14 +37,16 @@ export function EmptyState({ icon: Icon, title, subtitle }) {
 
 export function Badge({ tone = 'slate', children }) {
   const tones = {
-    green: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-    red: 'bg-rose-50 text-rose-700 border-rose-200',
-    amber: 'bg-amber-50 text-amber-700 border-amber-200',
-    blue: 'bg-cryo-50 text-cryo-700 border-cryo-200',
-    slate: 'bg-slate-100 text-slate-700 border-slate-200',
+    green: 'bg-emerald-50 text-emerald-700 border-emerald-200/90',
+    red: 'bg-rose-50 text-rose-700 border-rose-200/90',
+    amber: 'bg-amber-50 text-amber-800 border-amber-200/90',
+    blue: 'bg-sky-50 text-cryo-800 border-sky-200',
+    cyan: 'bg-cyan-50 text-cyan-800 border-cyan-200',
+    indigo: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+    slate: 'bg-slate-100/90 text-slate-700 border-slate-200',
   };
   return (
-    <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${tones[tone] || tones.slate}`}>
+    <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${tones[tone] || tones.slate}`}>
       {children}
     </span>
   );
@@ -51,40 +59,53 @@ export function StatusBadge({ value }) {
     APPROVED: 'green',
     LINKED: 'green',
     ONLINE: 'green',
+    LOGIN: 'green',
     PENDING: 'amber',
     HALF_DAY: 'amber',
     MISSING_PUNCH: 'amber',
     ON_NOTICE: 'amber',
     UNLINKED: 'amber',
     ON_LEAVE: 'blue',
+    DEPARTMENT_HEAD: 'cyan',
+    HR_ADMIN: 'indigo',
     WEEK_OFF: 'slate',
     INACTIVE: 'slate',
     ABSENT: 'red',
     REJECTED: 'red',
     TERMINATED: 'red',
     OFFLINE: 'red',
+    LOGOUT: 'blue',
   };
-  return <Badge tone={map[value] || 'slate'}>{value || '-'}</Badge>;
+  const label = value === 'HR_ADMIN' ? 'MANAGER' : value === 'DEPARTMENT_HEAD' ? 'DEPT HEAD' : (value || '-');
+  return <Badge tone={map[value] || 'slate'}>{label}</Badge>;
 }
 
 export function StatCard({ icon: Icon, label, value, sub, tone = 'blue' }) {
   const iconCls = {
-    blue: 'bg-cryo-50 text-cryo-700 border-cryo-200',
-    green: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-    amber: 'bg-amber-50 text-amber-700 border-amber-200',
-    red: 'bg-rose-50 text-rose-700 border-rose-200',
-    slate: 'bg-slate-100 text-slate-700 border-slate-200',
+    blue: 'bg-gradient-to-br from-sky-100 to-cyan-100 text-cryo-700 border-sky-200',
+    green: 'bg-gradient-to-br from-emerald-50 to-teal-100 text-emerald-700 border-emerald-200',
+    amber: 'bg-gradient-to-br from-amber-50 to-yellow-100 text-amber-700 border-amber-200',
+    red: 'bg-gradient-to-br from-rose-50 to-pink-100 text-rose-700 border-rose-200',
+    slate: 'bg-gradient-to-br from-slate-100 to-sky-50 text-slate-700 border-slate-200',
+  };
+  const barCls = {
+    blue: 'from-sky-400 to-cyan-500',
+    green: 'from-emerald-400 to-teal-500',
+    amber: 'from-amber-400 to-orange-400',
+    red: 'from-rose-400 to-pink-500',
+    slate: 'from-slate-300 to-sky-300',
   };
   return (
-    <div className="card p-5">
-      <div className="flex items-start justify-between">
-        <div>
-          <p className="text-xs font-medium uppercase tracking-wider text-slate-500">{label}</p>
-          <p className="mt-2 text-2xl font-bold text-slate-900">{value}</p>
-          {sub && <p className="mt-1 text-xs text-slate-500">{sub}</p>}
+    <div className="card-hover relative overflow-hidden p-5">
+      <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${barCls[tone] || barCls.blue}`} />
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{label}</p>
+          <p className="mt-2 text-2xl font-bold text-cryo-950">{value}</p>
+          {sub && <p className="mt-1 text-xs text-slate-500 truncate">{sub}</p>}
         </div>
         {Icon && (
-          <div className={`rounded-lg border p-2.5 ${iconCls[tone] || iconCls.blue}`}>
+          <div className={`rounded-xl border p-2.5 shrink-0 ${iconCls[tone] || iconCls.blue}`}>
             <Icon className="h-4 w-4" />
           </div>
         )}
@@ -96,11 +117,11 @@ export function StatCard({ icon: Icon, label, value, sub, tone = 'blue' }) {
 export function Modal({ open, onClose, title, children, wide = false }) {
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
-      <div className={`w-full ${wide ? 'max-w-2xl' : 'max-w-lg'} max-h-[90vh] overflow-y-auto rounded-xl bg-white border border-slate-200 shadow-xl`}>
-        <div className="sticky top-0 flex items-center justify-between border-b border-slate-200 bg-white px-6 py-4">
-          <h3 className="text-base font-semibold text-slate-900">{title}</h3>
-          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-cryo-950/35 p-4 backdrop-blur-sm">
+      <div className={`w-full ${wide ? 'max-w-2xl' : 'max-w-lg'} max-h-[90vh] overflow-y-auto rounded-2xl bg-white/95 border border-sky-200 shadow-2xl shadow-sky-900/15`}>
+        <div className="sticky top-0 flex items-center justify-between border-b border-sky-100 bg-gradient-to-r from-sky-50 via-white to-cyan-50 px-6 py-4 rounded-t-2xl">
+          <h3 className="text-base font-semibold text-cryo-950">{title}</h3>
+          <button type="button" onClick={onClose} className="rounded-xl p-1.5 text-slate-400 hover:bg-sky-100 hover:text-cryo-700 transition">
             <X className="h-5 w-5" />
           </button>
         </div>

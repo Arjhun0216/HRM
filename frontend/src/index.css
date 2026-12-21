@@ -7,23 +7,49 @@
     min-height: 100%;
   }
   body {
-    font-family: 'Segoe UI', 'Inter', system-ui, -apple-system, sans-serif;
-    background-color: #f4f8fb;
-    @apply text-slate-800;
+    font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: linear-gradient(135deg, #e8f6ff 0%, #f4fbff 42%, #e3f3fe 100%);
+    background-attachment: fixed;
+    @apply text-slate-800 antialiased;
   }
 }
 
 @layer components {
   .input {
-    @apply w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-cryo-600 focus:outline-none focus:ring-1 focus:ring-cryo-600;
+    @apply w-full rounded-xl border border-sky-200/90 bg-white/95 px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 shadow-sm shadow-sky-100/40 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-200/80 transition;
   }
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-md bg-cryo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cryo-700 disabled:opacity-60 transition-colors;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-cryo-600 px-4 py-2 text-sm font-semibold text-white shadow-frost-sm hover:from-sky-600 hover:to-cryo-700 active:scale-[0.99] disabled:opacity-60 transition-all;
   }
   .btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-cryo-50 hover:border-cryo-300 disabled:opacity-60 transition-colors;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-sky-200 bg-white/90 px-4 py-2 text-sm font-medium text-sky-900 shadow-sm shadow-sky-100/40 hover:bg-sky-50 hover:border-sky-300 disabled:opacity-60 transition-all;
+  }
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-rose-700 disabled:opacity-60 transition-all;
   }
   .card {
-    @apply rounded-lg border border-slate-200 bg-white;
+    @apply rounded-2xl border border-sky-200/75 bg-white/90 backdrop-blur-md shadow-frost-sm;
   }
+  .card-hover {
+    @apply card hover:border-sky-300 hover:shadow-frost transition-all duration-200;
+  }
+  .table-head {
+    @apply bg-gradient-to-r from-sky-50 via-ice-100 to-sky-50 border-b border-sky-200/80 text-left text-[11px] font-semibold uppercase tracking-wider text-cryo-900;
+  }
+}
+
+/* Subtle icy scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #eaf6fd;
+}
+::-webkit-scrollbar-thumb {
+  background: #7ad5ff;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #38bdf8;
 }

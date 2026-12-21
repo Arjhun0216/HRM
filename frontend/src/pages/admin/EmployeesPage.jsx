@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import {
   Plus, Pencil, Trash2, UserPlus, Search, Users,
-  Fingerprint, RefreshCw, Link2, CheckCircle2,
+  Fingerprint, RefreshCw, Link2, CheckCircle2, Clock,
 } from 'lucide-react';
 import { authApi, biometricApi, departmentApi, employeeApi } from '../../api/services';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { getErrorMessage } from '../../api/client';
 import { Modal, PageLoader, EmptyState, StatusBadge, Badge, formatDateTime } from '../../components/Ui';
@@ -23,6 +24,7 @@ function initials(name, fallbackId) {
 }
 
 export function EmployeesPage() {
+  const { isManager } = useAuth();
   const [tab, setTab] = useState('directory');
   const [employees, setEmployees] = useState([]);
   const [departments, setDepartments] = useState([]);
@@ -41,23 +43,29 @@ export function EmployeesPage() {
   const [acctForm, setAcctForm] = useState({ username: '', password: '', role: 'EMPLOYEE' });
   const [linkTarget, setLinkTarget] = useState(null);
   const [linkEmpId, setLinkEmpId] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
   const { showToast } = useToast();
 
   async function load() {
     setLoading(true);
     try {
-      const [emps, depts, accts, devUsers, devs] = await Promise.all([
+      const [emps, depts] = await Promise.all([
         employeeApi.list(deptFilter || undefined),
         departmentApi.list(),
-        authApi.listUsers(),
-        biometricApi.listDeviceUsers(),
-        biometricApi.listDevices(),
       ]);
       setEmployees(emps);
       setDepartments(depts);
-      setUsers(accts);
-      setDeviceUsers(devUsers);
-      setDevices(devs);
+      if (isManager) {
+        const [accts, devUsers, devs] = await Promise.all([
+          authApi.listUsers(),
+          biometricApi.listDeviceUsers(),
+          biometricApi.listDevices(),
+        ]);
+        setUsers(accts);
+        setDeviceUsers(devUsers);
+        setDevices(devs);
+      }
     } catch (err) {
       showToast(getErrorMessage(err), 'error');
     } finally {
@@ -156,14 +164,18 @@ export function EmployeesPage() {
     }
   }
 
-  async function handleDelete(e) {
-    if (!window.confirm(`Delete employee "${e.fullName}" (${e.employeeId})?`)) return;
+  async function confirmDelete() {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await employeeApi.remove(e.id);
-      showToast('Employee deleted.', 'success');
+      await employeeApi.remove(deleteTarget.id);
+      showToast(`Deleted ${deleteTarget.fullName} (${deleteTarget.employeeId}).`, 'success');
+      setDeleteTarget(null);
       load();
     } catch (err) {
       showToast(getErrorMessage(err), 'error');
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -216,41 +228,49 @@ export function EmployeesPage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">Employees</h1>
-          <p className="text-sm text-slate-500">Manage staff profiles, auto-created login accounts, and users registered on the office terminal.</p>
+          <h1 className="text-2xl font-bold text-cryo-950">{isManager ? 'Employees' : 'My Team'}</h1>
+          <p className="text-sm text-slate-500">
+            {isManager
+              ? 'Manage staff profiles, login roles, deletions, and all users registered on the office terminal.'
+              : 'View employees belonging to your assigned department.'}
+          </p>
         </div>
-        <button type="button" onClick={openCreate} className="btn-primary">
-          <Plus className="h-4 w-4" /> Add Employee
-        </button>
+        {isManager && (
+          <button type="button" onClick={openCreate} className="btn-primary">
+            <Plus className="h-4 w-4" /> Add Employee
+          </button>
+        )}
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200">
+      <div className="flex items-center gap-2 border-b border-sky-200/80">
         <button
           type="button"
           onClick={() => setTab('directory')}
           className={`inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors ${
-            tab === 'directory' ? 'border-cryo-600 text-cryo-700' : 'border-transparent text-slate-500 hover:text-slate-800'
+            tab === 'directory' ? 'border-sky-600 text-cryo-800' : 'border-transparent text-slate-500 hover:text-cryo-800'
           }`}
         >
           <Users className="h-4 w-4" />
           Directory ({employees.length})
         </button>
-        <button
-          type="button"
-          onClick={() => setTab('machine')}
-          className={`inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors ${
-            tab === 'machine' ? 'border-cryo-600 text-cryo-700' : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          <Fingerprint className="h-4 w-4" />
-          Registered on Machine
-          {unlinkedCount > 0 ? (
-            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">{unlinkedCount}</span>
-          ) : (
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">{deviceUsers.length}</span>
-          )}
-        </button>
+        {isManager && (
+          <button
+            type="button"
+            onClick={() => setTab('machine')}
+            className={`inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors ${
+              tab === 'machine' ? 'border-sky-600 text-cryo-800' : 'border-transparent text-slate-500 hover:text-cryo-800'
+            }`}
+          >
+            <Fingerprint className="h-4 w-4" />
+            Registered on Machine
+            {unlinkedCount > 0 ? (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">{unlinkedCount}</span>
+            ) : (
+              <span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-cryo-800">{deviceUsers.length}</span>
+            )}
+          </button>
+        )}
       </div>
 
       {loading ? <PageLoader /> : tab === 'directory' ? (
@@ -272,26 +292,26 @@ export function EmployeesPage() {
             ) : (
               <div className="overflow-x-auto">
                 <table className="min-w-full text-sm">
-                  <thead className="bg-cryo-50 border-b border-slate-200 text-left text-xs uppercase text-cryo-900">
+                  <thead className="table-head">
                     <tr>
                       <th className="px-5 py-3">Employee ID</th>
                       <th className="px-5 py-3">Name & Email</th>
                       <th className="px-5 py-3">Department</th>
                       <th className="px-5 py-3">Designation</th>
                       <th className="px-5 py-3">Status</th>
-                      <th className="px-5 py-3">Login Account</th>
-                      <th className="px-5 py-3 text-right">Actions</th>
+                      {isManager && <th className="px-5 py-3">Login Account</th>}
+                      {isManager && <th className="px-5 py-3 text-right">Actions</th>}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-sky-100/70">
                     {visible.map((e) => {
                       const acct = userByEmpId[e.employeeId];
                       return (
-                        <tr key={e.id} className="hover:bg-cryo-50/40">
+                        <tr key={e.id} className="hover:bg-sky-50/40">
                           <td className="px-5 py-3">
                         <p className="font-mono font-semibold text-cryo-700">{e.employeeId}</p>
                         {machineUserByEmpId[e.employeeId] && (
-                          <span className="mt-0.5 inline-block rounded bg-cryo-50 border border-cryo-200 px-1.5 py-0.5 text-[10px] font-semibold text-cryo-800 font-mono">
+                          <span className="mt-0.5 inline-block rounded bg-sky-50 border border-sky-200 px-1.5 py-0.5 text-[10px] font-semibold text-cryo-800 font-mono">
                             Machine ID: {machineUserByEmpId[e.employeeId].deviceUserId}
                           </span>
                         )}
@@ -301,33 +321,44 @@ export function EmployeesPage() {
                             <p className="text-xs text-slate-500">{e.email}</p>
                           </td>
                           <td className="px-5 py-3">
-                        <select
-                          className={`rounded-md border px-2 py-1 text-xs focus:border-cryo-600 focus:outline-none ${
-                            e.departmentId ? 'border-slate-300 bg-white text-slate-800' : 'border-amber-300 bg-amber-50 text-amber-900 font-medium'
-                          }`}
-                          value={e.departmentId || ''}
-                          onChange={(ev) => handleInlineDept(e, ev.target.value)}
-                        >
-                          <option value="">Assign dept...</option>
-                          {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-                        </select>
+                        {isManager ? (
+                          <select
+                            className={`rounded-xl border px-2.5 py-1 text-xs focus:border-sky-500 focus:outline-none ${
+                              e.departmentId ? 'border-sky-200 bg-white text-slate-800' : 'border-amber-300 bg-amber-50 text-amber-900 font-medium'
+                            }`}
+                            value={e.departmentId || ''}
+                            onChange={(ev) => handleInlineDept(e, ev.target.value)}
+                          >
+                            <option value="">Assign dept...</option>
+                            {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                          </select>
+                        ) : (
+                          <span className="text-xs font-medium text-cryo-800">{deptMap[e.departmentId] || '—'}</span>
+                        )}
                       </td>
                           <td className="px-5 py-3 text-slate-600">{e.designation}</td>
                           <td className="px-5 py-3"><StatusBadge value={e.employmentStatus} /></td>
-                          <td className="px-5 py-3">
-                            {acct ? (
-                              <span className="text-xs text-emerald-700 font-medium">{acct.username}</span>
-                            ) : (
-                              <button type="button" onClick={() => { setAcctTarget(e); setAcctForm({ username: e.fullName.toLowerCase(), password: '', role: 'EMPLOYEE' }); }}
-                                className="inline-flex items-center gap-1 text-xs font-semibold text-cryo-700 hover:underline">
-                                <UserPlus className="h-3.5 w-3.5" /> Create Login
-                              </button>
-                            )}
-                          </td>
-                          <td className="px-5 py-3 text-right space-x-2">
-                            <button type="button" onClick={() => openEdit(e)} className="rounded p-1.5 text-slate-500 hover:bg-cryo-50 hover:text-cryo-700"><Pencil className="h-4 w-4" /></button>
-                            <button type="button" onClick={() => handleDelete(e)} className="rounded p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-700"><Trash2 className="h-4 w-4" /></button>
-                          </td>
+                          {isManager && (
+                            <td className="px-5 py-3">
+                              {acct ? (
+                                <div className="space-y-0.5">
+                                  <span className="text-xs text-emerald-700 font-semibold block">{acct.username}</span>
+                                  <StatusBadge value={acct.role} />
+                                </div>
+                              ) : (
+                                <button type="button" onClick={() => { setAcctTarget(e); setAcctForm({ username: e.fullName.toLowerCase(), password: '', role: 'EMPLOYEE' }); }}
+                                  className="inline-flex items-center gap-1 text-xs font-semibold text-cryo-700 hover:underline">
+                                  <UserPlus className="h-3.5 w-3.5" /> Create Login
+                                </button>
+                              )}
+                            </td>
+                          )}
+                          {isManager && (
+                            <td className="px-5 py-3 text-right space-x-1 whitespace-nowrap">
+                              <button type="button" title="Edit employee" onClick={() => openEdit(e)} className="rounded-xl p-2 text-slate-500 hover:bg-sky-100 hover:text-cryo-700 transition"><Pencil className="h-4 w-4" /></button>
+                              <button type="button" title="Delete employee" onClick={() => setDeleteTarget(e)} className="rounded-xl p-2 text-slate-500 hover:bg-rose-50 hover:text-rose-700 transition"><Trash2 className="h-4 w-4" /></button>
+                            </td>
+                          )}
                         </tr>
                       );
                     })}
@@ -389,6 +420,10 @@ export function EmployeesPage() {
                         </p>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
                           <Badge tone="blue">Machine ID: {du.deviceUserId}</Badge>
+                          <Badge tone={du.lastPunchAt ? 'green' : 'cyan'}>
+                            {du.lastPunchAt ? <CheckCircle2 className="h-3 w-3" /> : <Clock className="h-3 w-3" />}
+                            {du.lastPunchAt ? 'Has Logged In' : 'Registered on Machine'}
+                          </Badge>
                           <StatusBadge value={du.linkStatus} />
                         </div>
                         {linkedLogin && (
@@ -512,8 +547,9 @@ export function EmployeesPage() {
             <input type="password" required minLength={8} className="input" value={acctForm.password} onChange={(e) => setAcctForm({ ...acctForm, password: e.target.value })} /></div>
           <div><label className="block text-sm font-medium text-slate-700 mb-1">Role</label>
             <select className="input" value={acctForm.role} onChange={(e) => setAcctForm({ ...acctForm, role: e.target.value })}>
-              <option value="EMPLOYEE">EMPLOYEE</option>
-              <option value="HR_ADMIN">HR_ADMIN</option>
+              <option value="EMPLOYEE">Employee</option>
+              <option value="DEPARTMENT_HEAD">Department Head</option>
+              <option value="HR_ADMIN">Manager (All Departments)</option>
             </select></div>
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setAcctTarget(null)} className="btn-secondary">Cancel</button>
@@ -534,6 +570,24 @@ export function EmployeesPage() {
             <button type="submit" className="btn-primary">Link Employee</button>
           </div>
         </form>
+      </Modal>
+
+      <Modal open={Boolean(deleteTarget)} onClose={() => setDeleteTarget(null)} title="Delete Employee">
+        <div className="space-y-4">
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+            Are you sure you want to delete <strong>{deleteTarget?.fullName}</strong> (<span className="font-mono">{deleteTarget?.employeeId}</span>)?
+          </div>
+          <p className="text-xs text-slate-600">
+            This will remove their employee profile and linked login account, unlink their biometric machine user ID so it can be remapped later, and clear any department head assignment. Historical raw attendance logs remain preserved.
+          </p>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setDeleteTarget(null)} className="btn-secondary" disabled={deleting}>Cancel</button>
+            <button type="button" onClick={confirmDelete} className="btn-danger" disabled={deleting}>
+              <Trash2 className="h-4 w-4" />
+              {deleting ? 'Deleting...' : 'Delete Employee'}
+            </button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

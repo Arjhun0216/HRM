@@ -48,7 +48,9 @@ export function AuthProvider({ children }) {
         user,
         loading,
         isAuthenticated: Boolean(user),
-        isAdmin: user?.role === 'HR_ADMIN',
+        isManager: user?.role === 'HR_ADMIN',
+        isDeptHead: user?.role === 'DEPARTMENT_HEAD',
+        isAdmin: user?.role === 'HR_ADMIN' || user?.role === 'DEPARTMENT_HEAD',
         login,
         logout,
       }}

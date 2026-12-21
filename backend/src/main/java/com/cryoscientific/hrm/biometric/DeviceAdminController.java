@@ -119,6 +119,35 @@ public class DeviceAdminController {
         );
     }
 
+    /**
+     * Manually invokes an immediate ADMS handshake (INFO + USERINFO query) for active terminals.
+     */
+    @PostMapping("/handshake")
+    public Map<String, Object> triggerHandshake(@RequestParam(required = false) String serialNumber,
+                                                @AuthenticationPrincipal UserPrincipal actor) {
+        List<Device> targets = (serialNumber != null && !serialNumber.isBlank())
+                ? deviceRepository.findBySerialNumber(serialNumber.trim()).map(List::of).orElse(List.of())
+                : deviceRepository.findAll().stream().filter(Device::isActive).toList();
+
+        if (targets.isEmpty()) {
+            throw ApiException.notFound("No active registered biometric terminal found.");
+        }
+
+        for (Device dev : targets) {
+            commandQueue.enqueue(dev.getSerialNumber(), "INFO");
+            commandQueue.enqueue(dev.getSerialNumber(), "DATA QUERY USERINFO");
+        }
+
+        auditService.record(actor, "DEVICE_SYNC_REQUESTED", "devices",
+                targets.size() == 1 ? targets.getFirst().getSerialNumber() : "ALL",
+                Map.of("summary", "Manual handshake invoked for " + targets.size() + " terminal(s)"));
+
+        return Map.of(
+                "queuedDevices", targets.stream().map(Device::getSerialNumber).toList(),
+                "message", "Handshake queued. Terminal will refresh status and push enrolled users shortly."
+        );
+    }
+
     @GetMapping("/attendance-logs")
     public List<AttendanceLog> recentRawLogs() {
         return attendanceLogRepository.findTop100ByOrderByServerReceivedAtDesc();

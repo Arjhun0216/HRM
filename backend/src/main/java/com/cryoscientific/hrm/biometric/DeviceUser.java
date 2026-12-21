@@ -50,6 +50,9 @@ public class DeviceUser {
 
     private Instant lastSeenOnDeviceAt;
 
+    // Tracks the last actual attendance punch timestamp (distinguishes "registered only" vs "has logged in")
+    private Instant lastPunchAt;
+
     private Instant createdAt;
 
     private Instant updatedAt;

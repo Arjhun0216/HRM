@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { CalendarDays, Check, X, Plus } from 'lucide-react';
 import { employeeApi, leaveApi } from '../../api/services';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { getErrorMessage } from '../../api/client';
 import { Modal, PageLoader, EmptyState, StatusBadge } from '../../components/Ui';
 
 export function LeavesAdminPage() {
+  const { isManager } = useAuth();
   const [statusFilter, setStatusFilter] = useState('');
   const [items, setItems] = useState([]);
   const [employees, setEmployees] = useState([]);
@@ -63,8 +65,8 @@ export function LeavesAdminPage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-900">Leave Administration</h1>
-          <p className="text-sm text-slate-500">Review employee applications and allocate yearly leave balances.</p>
+          <h1 className="text-2xl font-bold text-cryo-950">{isManager ? 'Leave Administration' : 'Team Leave Requests'}</h1>
+          <p className="text-sm text-slate-500">Review employee applications and manage leave approvals.</p>
         </div>
         <div className="flex gap-2">
           <select className="input w-auto" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
@@ -73,9 +75,11 @@ export function LeavesAdminPage() {
             <option value="APPROVED">Approved</option>
             <option value="REJECTED">Rejected</option>
           </select>
-          <button type="button" onClick={() => { setBalForm({ ...balForm, internalEmployeeId: employees[0]?.employeeId || '' }); setBalModal(true); }} className="btn-primary">
-            <Plus className="h-4 w-4" /> Allocate Balance
-          </button>
+          {isManager && (
+            <button type="button" onClick={() => { setBalForm({ ...balForm, internalEmployeeId: employees[0]?.employeeId || '' }); setBalModal(true); }} className="btn-primary">
+              <Plus className="h-4 w-4" /> Allocate Balance
+            </button>
+          )}
         </div>
       </div>
 
@@ -85,7 +89,7 @@ export function LeavesAdminPage() {
         ) : (
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
-              <thead className="bg-slate-50 border-b border-slate-200 text-left text-xs uppercase text-slate-500">
+              <thead className="table-head">
                 <tr>
                   <th className="px-5 py-3">Employee ID</th>
                   <th className="px-5 py-3">Type</th>

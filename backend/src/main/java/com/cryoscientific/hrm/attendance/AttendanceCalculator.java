@@ -3,19 +3,30 @@ package com.cryoscientific.hrm.attendance;
 import com.cryoscientific.hrm.shift.Shift;
 
 import java.time.*;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
 /**
  * Pure, independently unit-testable shift-aware daily attendance calculator.
  * Uses the organization timezone consistently.
- * Never assumes a single punch equals both check-in and check-out (flags MISSING_PUNCH).
+ *
+ * Daily window rule:
+ *  - First punch at or after 06:00 AM is the day's Login time (firstCheckIn).
+ *  - Last punch at or before 11:59:59 PM is the day's Logout time (lastCheckOut).
+ *  - Intermediate punches between first login and last logout are paired as Break Intervals.
+ *  - Single punch within the window flags MISSING_PUNCH.
  */
 public class AttendanceCalculator {
+
+    public static final LocalTime DAY_WINDOW_START = LocalTime.of(6, 0, 0);
+    public static final LocalTime DAY_WINDOW_END = LocalTime.of(23, 59, 59);
 
     public record DailyComputation(
             Instant firstCheckIn,
             Instant lastCheckOut,
+            List<AttendanceDaily.BreakInterval> breaks,
+            long totalBreakMinutes,
             long totalWorkMinutes,
             long lateMinutes,
             long earlyDepartureMinutes,
@@ -29,31 +40,58 @@ public class AttendanceCalculator {
                                       boolean onApprovedLeave,
                                       ZoneId zoneId) {
         if (onApprovedLeave) {
-            return new DailyComputation(null, null, 0, 0, 0, 0, AttendanceDaily.Status.ON_LEAVE);
+            return new DailyComputation(null, null, List.of(), 0, 0, 0, 0, 0, AttendanceDaily.Status.ON_LEAVE);
         }
 
-        if (punchTimestamps == null || punchTimestamps.isEmpty()) {
+        Instant windowStart = ZonedDateTime.of(date, DAY_WINDOW_START, zoneId).toInstant();
+        Instant windowEnd = ZonedDateTime.of(date, DAY_WINDOW_END, zoneId).toInstant();
+
+        List<Instant> sorted = punchTimestamps == null ? List.of() : punchTimestamps.stream()
+                .filter(p -> !p.isBefore(windowStart) && !p.isAfter(windowEnd))
+                .sorted(Comparator.naturalOrder())
+                .toList();
+
+        if (sorted.isEmpty()) {
             boolean isWeekOff = shift != null
                     && shift.getWorkingDays() != null
                     && !shift.getWorkingDays().isEmpty()
                     && !shift.getWorkingDays().contains(date.getDayOfWeek().name());
-            return new DailyComputation(null, null, 0, 0, 0, 0,
+            return new DailyComputation(null, null, List.of(), 0, 0, 0, 0, 0,
                     isWeekOff ? AttendanceDaily.Status.WEEK_OFF : AttendanceDaily.Status.ABSENT);
         }
 
-        List<Instant> sorted = punchTimestamps.stream().sorted(Comparator.naturalOrder()).toList();
         Instant first = sorted.getFirst();
 
         if (sorted.size() == 1) {
             long late = computeLateMinutes(date, first, shift, zoneId);
-            return new DailyComputation(first, null, 0, late, 0, 1, AttendanceDaily.Status.MISSING_PUNCH);
+            return new DailyComputation(first, null, List.of(), 0, 0, late, 0, 1, AttendanceDaily.Status.MISSING_PUNCH);
         }
 
         Instant last = sorted.getLast();
         long grossMinutes = Math.max(0, Duration.between(first, last).toMinutes());
-        int breakMinutes = (shift != null && grossMinutes > shift.getBreakDurationMinutes() + 180)
-                ? shift.getBreakDurationMinutes()
-                : 0;
+
+        // Intermediate punches (indices 1 .. n-2) represent stepping out and coming back (break intervals)
+        List<AttendanceDaily.BreakInterval> breaks = new ArrayList<>();
+        long detectedBreakMinutes = 0;
+        if (sorted.size() > 2) {
+            for (int i = 1; i < sorted.size() - 1; i += 2) {
+                Instant breakStart = sorted.get(i);
+                Instant breakEnd = (i + 1 < sorted.size() - 1) ? sorted.get(i + 1) : null;
+                long dur = (breakEnd != null) ? Math.max(0, Duration.between(breakStart, breakEnd).toMinutes()) : 0;
+                breaks.add(AttendanceDaily.BreakInterval.builder()
+                        .start(breakStart)
+                        .end(breakEnd)
+                        .durationMinutes(dur)
+                        .build());
+                detectedBreakMinutes += dur;
+            }
+        }
+
+        long breakMinutes = !breaks.isEmpty()
+                ? detectedBreakMinutes
+                : (shift != null && grossMinutes > shift.getBreakDurationMinutes() + 180)
+                        ? shift.getBreakDurationMinutes()
+                        : 0;
         long netWorkMinutes = Math.max(0, grossMinutes - breakMinutes);
 
         long lateMinutes = computeLateMinutes(date, first, shift, zoneId);
@@ -63,7 +101,17 @@ public class AttendanceCalculator {
                 ? AttendanceDaily.Status.HALF_DAY
                 : AttendanceDaily.Status.PRESENT;
 
-        return new DailyComputation(first, last, netWorkMinutes, lateMinutes, earlyDepartureMinutes, sorted.size(), status);
+        return new DailyComputation(
+                first,
+                last,
+                breaks,
+                breakMinutes,
+                netWorkMinutes,
+                lateMinutes,
+                earlyDepartureMinutes,
+                sorted.size(),
+                status
+        );
     }
 
     private long computeLateMinutes(LocalDate date, Instant firstCheckIn, Shift shift, ZoneId zoneId) {

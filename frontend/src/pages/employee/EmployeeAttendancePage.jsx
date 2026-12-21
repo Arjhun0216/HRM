@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Clock } from 'lucide-react';
+import { Clock, Coffee } from 'lucide-react';
 import { attendanceApi } from '../../api/services';
 import { useToast } from '../../context/ToastContext';
 import { getErrorMessage } from '../../api/client';
@@ -25,8 +25,8 @@ export function EmployeeAttendancePage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-900">My Attendance</h1>
-          <p className="text-sm text-slate-500">Read-only view of your monthly attendance summary and daily punches.</p>
+          <h1 className="text-2xl font-bold text-cryo-950">My Attendance</h1>
+          <p className="text-sm text-slate-500">First login after 6:00 AM, last logout before 11:59 PM, and tracked break intervals.</p>
         </div>
         <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="input w-auto" />
       </div>
@@ -46,23 +46,36 @@ export function EmployeeAttendancePage() {
             ) : (
               <div className="overflow-x-auto">
                 <table className="min-w-full text-sm">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-left text-xs uppercase text-slate-500">
+                  <thead className="table-head">
                     <tr>
-                      <th className="px-5 py-3">Date</th>
-                      <th className="px-5 py-3">Check-In</th>
-                      <th className="px-5 py-3">Check-Out</th>
-                      <th className="px-5 py-3">Working Hours</th>
-                      <th className="px-5 py-3">Late</th>
-                      <th className="px-5 py-3">Status</th>
+                      <th className="px-5 py-3.5">Date</th>
+                      <th className="px-5 py-3.5">First Login</th>
+                      <th className="px-5 py-3.5">Last Logout</th>
+                      <th className="px-5 py-3.5">Breaks</th>
+                      <th className="px-5 py-3.5">Working Hours</th>
+                      <th className="px-5 py-3.5">Late</th>
+                      <th className="px-5 py-3.5">Status</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-sky-100/80">
                     {data.history.map((r) => (
-                      <tr key={r.id}>
-                        <td className="px-5 py-3 font-medium">{r.date}</td>
-                        <td className="px-5 py-3">{formatTime(r.firstCheckIn)}</td>
-                        <td className="px-5 py-3">{formatTime(r.lastCheckOut)}</td>
-                        <td className="px-5 py-3">{formatMinutes(r.totalWorkMinutes)}</td>
+                      <tr key={r.id} className="hover:bg-sky-50/40">
+                        <td className="px-5 py-3 font-medium text-cryo-950">{r.date}</td>
+                        <td className="px-5 py-3 text-emerald-700 font-medium">{formatTime(r.firstCheckIn)}</td>
+                        <td className="px-5 py-3 text-cryo-700 font-medium">{formatTime(r.lastCheckOut)}</td>
+                        <td className="px-5 py-3 text-xs">
+                          {r.breaks && r.breaks.length > 0 ? (
+                            <div className="flex flex-wrap gap-1">
+                              {r.breaks.map((b, idx) => (
+                                <span key={idx} className="inline-flex items-center gap-1 rounded-lg bg-sky-50 border border-sky-200 px-2 py-0.5 text-cryo-800">
+                                  <Coffee className="h-3 w-3 text-sky-500" />
+                                  {formatTime(b.start)}–{b.end ? formatTime(b.end) : 'open'} ({b.durationMinutes}m)
+                                </span>
+                              ))}
+                            </div>
+                          ) : r.totalBreakMinutes > 0 ? `${r.totalBreakMinutes}m` : '—'}
+                        </td>
+                        <td className="px-5 py-3 font-semibold">{formatMinutes(r.totalWorkMinutes)}</td>
                         <td className="px-5 py-3 text-amber-700">{r.lateMinutes > 0 ? `${r.lateMinutes}m` : '—'}</td>
                         <td className="px-5 py-3"><StatusBadge value={r.status} /></td>
                       </tr>

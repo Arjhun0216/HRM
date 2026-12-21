@@ -2,6 +2,7 @@ package com.cryoscientific.hrm.department;
 
 import org.springframework.data.mongodb.repository.MongoRepository;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -10,6 +11,10 @@ import java.util.Optional;
 public interface DepartmentRepository extends MongoRepository<Department, String> {
 
     Optional<Department> findByCode(String code);
+
+    List<Department> findByHeadEmployeeId(String headEmployeeId);
+
+    boolean existsByHeadEmployeeId(String headEmployeeId);
 
     boolean existsByCode(String code);
 

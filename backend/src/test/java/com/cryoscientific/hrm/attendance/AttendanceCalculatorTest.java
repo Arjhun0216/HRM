@@ -68,7 +68,32 @@ class AttendanceCalculatorTest {
 
         assertThat(res.firstCheckIn()).isEqualTo(atIst(monday, 9, 0));
         assertThat(res.lastCheckOut()).isEqualTo(atIst(monday, 18, 0));
+        assertThat(res.breaks()).hasSize(1);
+        assertThat(res.breaks().getFirst().getDurationMinutes()).isEqualTo(60);
+        assertThat(res.totalBreakMinutes()).isEqualTo(60);
+        assertThat(res.totalWorkMinutes()).isEqualTo(480);
         assertThat(res.punchCount()).isEqualTo(4);
+    }
+
+    @Test
+    void ignoresPunchesBefore6AmAndPairsMultipleBreaks() {
+        LocalDate monday = LocalDate.of(2026, 12, 14);
+        var res = calculator.calculate(monday, List.of(
+                atIst(monday, 5, 30),  // ignored (before 6:00 AM)
+                atIst(monday, 8, 45),  // first login
+                atIst(monday, 11, 0),  // break 1 start
+                atIst(monday, 11, 15), // break 1 end (15m)
+                atIst(monday, 13, 0),  // break 2 start
+                atIst(monday, 13, 45), // break 2 end (45m)
+                atIst(monday, 19, 30)  // last logout before 11:59 PM
+        ), generalShift(), false, IST);
+
+        assertThat(res.firstCheckIn()).isEqualTo(atIst(monday, 8, 45));
+        assertThat(res.lastCheckOut()).isEqualTo(atIst(monday, 19, 30));
+        assertThat(res.breaks()).hasSize(2);
+        assertThat(res.totalBreakMinutes()).isEqualTo(60);
+        assertThat(res.totalWorkMinutes()).isEqualTo(585); // 645 gross - 60 break
+        assertThat(res.punchCount()).isEqualTo(6);
     }
 
     @Test

@@ -30,6 +30,16 @@ public class AttendanceDaily {
         MISSING_PUNCH
     }
 
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class BreakInterval {
+        private Instant start;
+        private Instant end;
+        private long durationMinutes;
+    }
+
     @Id
     private String id;
 
@@ -39,6 +49,9 @@ public class AttendanceDaily {
 
     private Instant firstCheckIn;
     private Instant lastCheckOut;
+
+    private List<BreakInterval> breaks;
+    private long totalBreakMinutes;
 
     private long totalWorkMinutes;
     private long lateMinutes;

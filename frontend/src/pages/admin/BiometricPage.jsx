@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Fingerprint, Plus, Link2, RefreshCw } from 'lucide-react';
+import { Fingerprint, Plus, Link2, RefreshCw, Radio } from 'lucide-react';
 import { biometricApi, employeeApi } from '../../api/services';
 import { useToast } from '../../context/ToastContext';
 import { getErrorMessage } from '../../api/client';
@@ -75,6 +75,26 @@ export function BiometricPage() {
     }
   }
 
+  async function handleSyncUsers() {
+    try {
+      const res = await biometricApi.syncDeviceUsers();
+      showToast(res.message || 'User sync queued.', 'success');
+      window.setTimeout(load, 2500);
+    } catch (err) {
+      showToast(getErrorMessage(err), 'error');
+    }
+  }
+
+  async function handleHandshake() {
+    try {
+      const res = await biometricApi.triggerHandshake();
+      showToast(res.message || 'Handshake queued.', 'success');
+      window.setTimeout(load, 2500);
+    } catch (err) {
+      showToast(getErrorMessage(err), 'error');
+    }
+  }
+
   const tabs = [
     { id: 'devices', label: `Terminals (${devices.length})` },
     { id: 'users', label: `Device User Mapping (${deviceUsers.filter((u) => u.linkStatus === 'UNLINKED').length} unlinked)` },
@@ -85,10 +105,12 @@ export function BiometricPage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-900">Biometric Terminals & ADMS</h1>
-          <p className="text-sm text-slate-500">ZKTeco ProBio Plus monitoring, identity mapping, and immutable raw logs.</p>
+          <h1 className="text-2xl font-bold text-cryo-950">Biometric Terminals & Machine Users</h1>
+          <p className="text-sm text-slate-500">Manage ZKTeco ProBio Plus terminals, sync enrolled users, and inspect raw ADMS logs.</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={handleHandshake} className="btn-secondary"><Radio className="h-4 w-4 text-sky-500" /> Handshake</button>
+          <button type="button" onClick={handleSyncUsers} className="btn-secondary"><Fingerprint className="h-4 w-4 text-sky-500" /> Sync Users</button>
           <button type="button" onClick={load} className="btn-secondary"><RefreshCw className="h-4 w-4" /> Refresh</button>
           <button type="button" onClick={() => setDevModal(true)} className="btn-primary"><Plus className="h-4 w-4" /> Register Device</button>
         </div>
@@ -155,6 +177,7 @@ export function BiometricPage() {
                     <th className="px-5 py-3">Device SN</th>
                     <th className="px-5 py-3">Device User ID</th>
                     <th className="px-5 py-3">Device Name</th>
+                    <th className="px-5 py-3">Activity</th>
                     <th className="px-5 py-3">Linked Employee ID</th>
                     <th className="px-5 py-3">Status</th>
                     <th className="px-5 py-3 text-right">Map</th>
@@ -166,6 +189,7 @@ export function BiometricPage() {
                       <td className="px-5 py-3 font-mono text-xs">{u.deviceSerialNumber}</td>
                       <td className="px-5 py-3 font-semibold">{u.deviceUserId}</td>
                       <td className="px-5 py-3 text-slate-600">{u.deviceUserName || '—'}</td>
+                      <td className="px-5 py-3 text-xs">{u.lastPunchAt ? <span className="text-emerald-700 font-semibold">Has Logged In</span> : <span className="text-sky-700 font-medium">Registered on Machine</span>}</td>
                       <td className="px-5 py-3 font-mono text-cryo-700">{u.internalEmployeeId || '—'}</td>
                       <td className="px-5 py-3"><StatusBadge value={u.linkStatus} /></td>
                       <td className="px-5 py-3 text-right">

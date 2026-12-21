@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import {
   LayoutDashboard, Users, Building2, Clock, CalendarDays,
-  ShieldCheck, Terminal, UserCircle2, LogOut, KeyRound, Menu, X,
+  ShieldCheck, Terminal, Fingerprint, UserCircle2, LogOut, KeyRound, Menu, X, Snowflake,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -11,14 +11,23 @@ import { getErrorMessage } from '../api/client';
 import { Modal } from '../components/Ui';
 import { CryoLogo } from '../components/CryoLogo';
 
-const ADMIN_NAV = [
+const MANAGER_NAV = [
   { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/admin/employees', label: 'Employees', icon: Users },
   { to: '/admin/departments', label: 'Departments', icon: Building2 },
   { to: '/admin/attendance', label: 'Attendance', icon: Clock },
   { to: '/admin/leaves', label: 'Leave Requests', icon: CalendarDays },
-  { to: '/admin/audit-logs', label: 'Activity Logs', icon: ShieldCheck },
+  { to: '/admin/biometric', label: 'Terminals & Users', icon: Fingerprint },
   { to: '/admin/machine-logs', label: 'Machine Logs', icon: Terminal },
+  { to: '/admin/audit-logs', label: 'Activity Logs', icon: ShieldCheck },
+];
+
+const DEPT_HEAD_NAV = [
+  { to: '/admin', label: 'Department Dashboard', icon: LayoutDashboard, end: true },
+  { to: '/admin/employees', label: 'My Team', icon: Users },
+  { to: '/admin/departments', label: 'My Department', icon: Building2 },
+  { to: '/admin/attendance', label: 'Team Attendance', icon: Clock },
+  { to: '/admin/leaves', label: 'Team Leaves', icon: CalendarDays },
 ];
 
 const EMP_NAV = [
@@ -30,14 +39,20 @@ const EMP_NAV = [
 ];
 
 export function AppLayout({ variant }) {
+  const { user, logout, isManager, isDeptHead } = useAuth();
   const isAdmin = variant === 'admin';
-  const nav = isAdmin ? ADMIN_NAV : EMP_NAV;
-  const { user, logout } = useAuth();
+  const nav = !isAdmin ? EMP_NAV : isManager ? MANAGER_NAV : DEPT_HEAD_NAV;
   const { showToast } = useToast();
   const [open, setOpen] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
   const [pw, setPw] = useState({ currentPassword: '', newPassword: '' });
   const [savingPw, setSavingPw] = useState(false);
+
+  const portalLabel = isManager
+    ? 'Manager · All Departments'
+    : isDeptHead
+      ? 'Department Head'
+      : 'Employee Portal';
 
   async function handlePwSubmit(e) {
     e.preventDefault();
@@ -56,8 +71,14 @@ export function AppLayout({ variant }) {
   }
 
   const sidebar = (
-    <div className={`flex h-full flex-col ${isAdmin ? 'bg-cryo-700 text-white' : 'bg-white border-r border-slate-200 text-slate-900'}`}>
-      <div className={`flex h-16 items-center px-5 border-b ${isAdmin ? 'border-cryo-600' : 'border-slate-200'}`}>
+    <div
+      className={`flex h-full flex-col ${
+        isAdmin
+          ? 'bg-gradient-to-b from-sky-700 via-cryo-700 to-cryo-900 text-white'
+          : 'bg-white/95 border-r border-sky-200/80 text-slate-900'
+      }`}
+    >
+      <div className={`flex h-16 items-center px-5 border-b ${isAdmin ? 'border-sky-400/25' : 'border-sky-100'}`}>
         <CryoLogo light={isAdmin} />
       </div>
 
@@ -69,14 +90,14 @@ export function AppLayout({ variant }) {
             end={end}
             onClick={() => setOpen(false)}
             className={({ isActive }) =>
-              `flex items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium transition-colors ${
+              `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all ${
                 isActive
                   ? isAdmin
-                    ? 'bg-white text-cryo-800'
-                    : 'bg-cryo-50 text-cryo-700 border border-cryo-200'
+                    ? 'bg-white text-cryo-800 shadow-sm'
+                    : 'bg-gradient-to-r from-sky-50 to-cyan-50 text-cryo-800 border border-sky-200 shadow-sm'
                   : isAdmin
-                    ? 'text-cryo-50 hover:bg-cryo-600'
-                    : 'text-slate-600 hover:bg-cryo-50 hover:text-cryo-800'
+                    ? 'text-sky-50/90 hover:bg-white/15 hover:text-white'
+                    : 'text-slate-600 hover:bg-sky-50 hover:text-cryo-800'
               }`
             }
           >
@@ -86,10 +107,10 @@ export function AppLayout({ variant }) {
         ))}
       </nav>
 
-      <div className={`border-t p-4 space-y-3 ${isAdmin ? 'border-cryo-600' : 'border-slate-200'}`}>
+      <div className={`border-t p-4 space-y-3 ${isAdmin ? 'border-sky-400/25 bg-cryo-950/15' : 'border-sky-100 bg-sky-50/40'}`}>
         <div className="px-1">
           <p className="text-sm font-semibold truncate">{user?.username}</p>
-          <p className={`text-xs truncate ${isAdmin ? 'text-cryo-100' : 'text-slate-500'}`}>
+          <p className={`text-xs truncate ${isAdmin ? 'text-sky-200' : 'text-slate-500'}`}>
             {user?.employeeId ? `ID: ${user.employeeId}` : user?.email}
           </p>
         </div>
@@ -98,7 +119,7 @@ export function AppLayout({ variant }) {
             <button
               type="button"
               onClick={() => setPwOpen(true)}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-md border border-cryo-400 bg-cryo-600 px-2.5 py-2 text-xs font-medium text-white hover:bg-cryo-800"
+              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-300/40 bg-white/10 px-2.5 py-2 text-xs font-medium text-white hover:bg-white/20 transition"
             >
               <KeyRound className="h-3.5 w-3.5" />
               Password
@@ -107,10 +128,10 @@ export function AppLayout({ variant }) {
           <button
             type="button"
             onClick={logout}
-            className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-md border px-2.5 py-2 text-xs font-medium ${
+            className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-medium transition ${
               isAdmin
-                ? 'border-cryo-400 bg-cryo-800 text-white hover:bg-cryo-900'
-                : 'border-slate-300 text-slate-700 hover:bg-slate-100'
+                ? 'border-sky-300/30 bg-cryo-950/35 text-white hover:bg-cryo-950/55'
+                : 'border-sky-200 text-cryo-800 hover:bg-sky-100/70'
             }`}
           >
             <LogOut className="h-3.5 w-3.5" />
@@ -122,12 +143,12 @@ export function AppLayout({ variant }) {
   );
 
   return (
-    <div className="min-h-screen flex bg-[#f4f8fb]">
-      <aside className="hidden lg:fixed lg:inset-y-0 lg:flex lg:w-64 lg:flex-col">{sidebar}</aside>
+    <div className="min-h-screen flex">
+      <aside className="hidden lg:fixed lg:inset-y-0 lg:flex lg:w-64 lg:flex-col shadow-frost">{sidebar}</aside>
 
       {open && (
         <div className="fixed inset-0 z-40 lg:hidden flex">
-          <div className="fixed inset-0 bg-slate-900/40" onClick={() => setOpen(false)} />
+          <div className="fixed inset-0 bg-cryo-950/40 backdrop-blur-sm" onClick={() => setOpen(false)} />
           <div className="relative flex w-64 max-w-[80vw] flex-col z-50">
             <button type="button" onClick={() => setOpen(false)} className="absolute right-3 top-4 p-1 text-white/80">
               <X className="h-5 w-5" />
@@ -138,17 +159,18 @@ export function AppLayout({ variant }) {
       )}
 
       <div className="flex flex-1 flex-col lg:pl-64 min-w-0">
-        <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-slate-200 bg-white px-4 sm:px-6">
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-sky-200/75 bg-white/80 backdrop-blur-md px-4 sm:px-6 shadow-sm shadow-sky-100/40">
           <div className="flex items-center gap-3">
-            <button type="button" onClick={() => setOpen(true)} className="rounded-md p-2 text-slate-600 hover:bg-cryo-50 lg:hidden">
+            <button type="button" onClick={() => setOpen(true)} className="rounded-xl p-2 text-cryo-700 hover:bg-sky-100 lg:hidden">
               <Menu className="h-5 w-5" />
             </button>
-            <span className="text-sm font-semibold text-cryo-900">
+            <span className="text-sm font-bold text-cryo-950">
               CryoScientific Systems Pvt. Ltd.
             </span>
           </div>
-          <span className="inline-flex items-center rounded-md bg-cryo-50 px-3 py-1 text-xs font-semibold text-cryo-800 border border-cryo-200">
-            {isAdmin ? 'HR Administration' : 'Employee Portal'}
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-sky-50 to-cyan-50 px-3.5 py-1 text-xs font-semibold text-cryo-800 border border-sky-200 shadow-sm shadow-sky-100/50">
+            <Snowflake className="h-3.5 w-3.5 text-sky-500" />
+            {portalLabel}
           </span>
         </header>
 

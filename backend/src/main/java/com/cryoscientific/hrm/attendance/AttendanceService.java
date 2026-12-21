@@ -118,6 +118,8 @@ public class AttendanceService {
             daily.setShiftId(emp.getShiftId());
             daily.setFirstCheckIn(comp.firstCheckIn());
             daily.setLastCheckOut(comp.lastCheckOut());
+            daily.setBreaks(comp.breaks());
+            daily.setTotalBreakMinutes(comp.totalBreakMinutes());
             daily.setTotalWorkMinutes(comp.totalWorkMinutes());
             daily.setLateMinutes(comp.lateMinutes());
             daily.setEarlyDepartureMinutes(comp.earlyDepartureMinutes());

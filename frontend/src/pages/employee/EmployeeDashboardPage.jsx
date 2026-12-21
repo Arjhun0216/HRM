@@ -26,7 +26,7 @@ export function EmployeeDashboardPage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">
+          <h1 className="text-2xl font-bold text-cryo-950">
             Welcome, {data.profile?.fullName || data.username}
           </h1>
           <p className="text-sm text-slate-500">
@@ -77,21 +77,21 @@ export function EmployeeDashboardPage() {
         ) : (
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
-              <thead className="border-b border-slate-200 text-left text-xs uppercase text-slate-500">
+              <thead className="table-head">
                 <tr>
-                  <th className="py-2 pr-4">Date</th>
-                  <th className="py-2 pr-4">Working Hours</th>
-                  <th className="py-2 pr-4">Late</th>
-                  <th className="py-2">Status</th>
+                  <th className="px-4 py-2.5">Date</th>
+                  <th className="px-4 py-2.5">Working Hours</th>
+                  <th className="px-4 py-2.5">Late</th>
+                  <th className="px-4 py-2.5">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-sky-100/70">
                 {data.recentHistory.map((r) => (
-                  <tr key={r.id}>
-                    <td className="py-2.5 pr-4 font-medium">{r.date}</td>
-                    <td className="py-2.5 pr-4">{formatMinutes(r.totalWorkMinutes)}</td>
-                    <td className="py-2.5 pr-4 text-amber-700">{r.lateMinutes > 0 ? `${r.lateMinutes}m` : '—'}</td>
-                    <td className="py-2.5"><StatusBadge value={r.status} /></td>
+                  <tr key={r.id} className="hover:bg-sky-50/40">
+                    <td className="px-4 py-2.5 font-medium">{r.date}</td>
+                    <td className="px-4 py-2.5">{formatMinutes(r.totalWorkMinutes)}</td>
+                    <td className="px-4 py-2.5 text-amber-700">{r.lateMinutes > 0 ? `${r.lateMinutes}m` : '—'}</td>
+                    <td className="px-4 py-2.5"><StatusBadge value={r.status} /></td>
                   </tr>
                 ))}
               </tbody>

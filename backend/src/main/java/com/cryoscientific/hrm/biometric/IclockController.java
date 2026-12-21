@@ -63,6 +63,17 @@ public class IclockController {
     @Value("${app.employee.default-password:1234567890}")
     private String defaultEmployeePassword;
 
+    @Value("${app.timezone:Asia/Kolkata}")
+    private String appTimezone;
+
+    // Throttles automatic USERINFO sync queries per device serial number
+    private final java.util.concurrent.ConcurrentHashMap<String, Instant> lastAutoUserSync = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static final java.time.format.DateTimeFormatter DEVICE_TIME_FMT =
+            java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final java.time.format.DateTimeFormatter DISPLAY_TIME_FMT =
+            java.time.format.DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm:ss a");
+
     /**
      * Device handshake / configuration exchange.
      * For Push Ver 3.0 devices sending options=all, responds with standard plain-text config block.
@@ -105,6 +116,7 @@ public class IclockController {
             operStamp = nonBlankOrDefault(device.getOperLogStamp(), "0");
             device.setUpdatedAt(now);
             deviceRepository.save(device);
+            maybeQueueAutoUserSync(device.getSerialNumber(), now, 300);
         }
 
         if ("all".equalsIgnoreCase(options) || (pushVer != null && !pushVer.isBlank())) {
@@ -204,8 +216,8 @@ public class IclockController {
         int syncedUsers = 0;
         int operLogs = 0;
         String firstUserDesc = null;
-        String firstAttDesc = null;
         java.util.List<String> operDetails = new java.util.ArrayList<>();
+        java.time.ZoneId orgZone = java.time.ZoneId.of(appTimezone);
 
         for (String line : safeBody.split("\\r?\\n")) {
             String trimmed = line.trim();
@@ -221,14 +233,14 @@ public class IclockController {
             }
 
             if (parsed.kind() == AdmsPayloadParser.RecordKind.DEVICE_USER) {
-                boolean isNew = upsertDeviceUser(effectiveSn, parsed.deviceUserId(), parsed.deviceUserName(), now).created();
+                UpsertResult upserted = upsertDeviceUser(effectiveSn, parsed.deviceUserId(), parsed.deviceUserName(), now);
                 String display = (parsed.deviceUserName() != null && !parsed.deviceUserName().isBlank())
                         ? parsed.deviceUserName() + " (Machine ID: " + parsed.deviceUserId() + ")"
                         : "Machine ID: " + parsed.deviceUserId();
                 if (firstUserDesc == null) {
                     firstUserDesc = display;
                 }
-                if (isNew) {
+                if (upserted.created()) {
                     auditService.record(null, "DEVICE_USER_SYNCED", "device_users", parsed.deviceUserId(),
                             Map.of("summary", "New user registered on terminal: " + display,
                                     "deviceSerialNumber", effectiveSn,
@@ -245,16 +257,23 @@ public class IclockController {
                 }
             }
 
-            // Ensure any device user ID seen in attendance exists as UNLINKED (so HR can map them!)
+            // Ensure any device user ID seen in attendance exists as a machine user & linked employee
             String linkedEmployeeId = null;
+            String deviceUserName = null;
             if (parsed.deviceUserId() != null) {
                 UpsertResult upserted = upsertDeviceUser(effectiveSn, parsed.deviceUserId(), null, now);
+                deviceUserName = upserted.user().getDeviceUserName();
                 if (upserted.user().getLinkStatus() == DeviceUser.LinkStatus.LINKED) {
                     linkedEmployeeId = upserted.user().getInternalEmployeeId();
                 }
-                if (parsed.kind() == AdmsPayloadParser.RecordKind.ATTENDANCE && firstAttDesc == null) {
-                    String personName = resolveDisplayName(effectiveSn, parsed.deviceUserId(), linkedEmployeeId, upserted.user().getDeviceUserName());
-                    firstAttDesc = personName;
+                if (parsed.kind() == AdmsPayloadParser.RecordKind.ATTENDANCE) {
+                    DeviceUser du = upserted.user();
+                    Instant punchTime = parsePunchInstant(parsed.deviceLocalTimeRaw(), orgZone, now);
+                    if (du.getLastPunchAt() == null || punchTime.isAfter(du.getLastPunchAt())) {
+                        du.setLastPunchAt(punchTime);
+                        du.setUpdatedAt(now);
+                        deviceUserRepository.save(du);
+                    }
                 }
             }
 
@@ -284,6 +303,21 @@ public class IclockController {
             try {
                 attendanceLogRepository.save(entry);
                 savedLogs++;
+
+                // Emit a dedicated, human-readable MachineLog for every attendance punch
+                if (parsed.kind() == AdmsPayloadParser.RecordKind.ATTENDANCE && parsed.deviceUserId() != null) {
+                    String personName = resolveDisplayName(effectiveSn, parsed.deviceUserId(), linkedEmployeeId, deviceUserName);
+                    Instant punchInstant = parsePunchInstant(parsed.deviceLocalTimeRaw(), orgZone, now);
+                    java.time.ZonedDateTime punchZdt = punchInstant.atZone(orgZone);
+                    String logType = classifyPunchLogType(effectiveSn, parsed.deviceUserId(), punchZdt, orgZone);
+                    String eventType = logType.startsWith("LOGOUT") || logType.startsWith("BREAK OUT")
+                            ? "ATTENDANCE_LOGOUT"
+                            : "ATTENDANCE_LOGIN";
+                    String formattedTime = punchZdt.format(DISPLAY_TIME_FMT);
+                    String desc = personName + " — " + logType + " at " + formattedTime
+                            + " (Machine ID: " + parsed.deviceUserId() + ")";
+                    recordMachineLog(effectiveSn, eventType, "POST /iclock/cdata", sourceIp, desc, query, null);
+                }
             } catch (DuplicateKeyException ignored) {
                 // Concurrent retry safely deduplicated
             }
@@ -310,28 +344,30 @@ public class IclockController {
         log.info("[ADMS] Processed SN={} table={}: savedLogs={}, syncedUsers={}, operLogs={}, skippedTemplates={}",
                 effectiveSn, table, savedLogs, syncedUsers, operLogs, skippedTemplates);
 
-        // Record clear human-readable event type & description (raw payload kept out of UI summary)
+        // Log user syncs independently so they never swallow attendance punch logs
         if (syncedUsers > 0) {
             String desc = syncedUsers == 1 && firstUserDesc != null
-                    ? "User synced from terminal: " + firstUserDesc
-                    : syncedUsers + " user(s) synced from terminal";
+                    ? "User registered / synced from terminal: " + firstUserDesc
+                    : syncedUsers + " user(s) registered / synced from terminal";
             recordMachineLog(effectiveSn, "USER_SYNCED", "POST /iclock/cdata", sourceIp, desc, query, null);
-        } else if (firstAttDesc != null && savedLogs > 0) {
-            String desc = savedLogs == 1
-                    ? "Attendance punched by " + firstAttDesc
-                    : "Attendance punched by " + firstAttDesc + " (+" + (savedLogs - 1) + " more)";
-            recordMachineLog(effectiveSn, "ATTENDANCE_PUNCH", "POST /iclock/cdata", sourceIp, desc, query, null);
-        } else if (skippedTemplates > 0 && savedLogs == 0 && operLogs == 0) {
+        }
+        if (skippedTemplates > 0 && savedLogs == 0 && operLogs == 0 && syncedUsers == 0) {
             recordMachineLog(effectiveSn, "TEMPLATE_SKIPPED", "POST /iclock/cdata", sourceIp,
                     "Skipped " + skippedTemplates + " biometric template upload(s) (not stored for privacy)",
                     query, null);
-        } else if (operLogs > 0) {
+        }
+        if (operLogs > 0) {
             String joined = String.join("; ", operDetails);
             String desc = operLogs > operDetails.size()
                     ? "Log operation: " + joined + " (+" + (operLogs - operDetails.size()) + " more)"
                     : "Log operation: " + joined;
             recordMachineLog(effectiveSn, "OPERLOG", "POST /iclock/cdata", sourceIp, desc, query, null);
-        } else if (savedLogs > 0) {
+            // If an operation log arrived without inline USER records, ask terminal to send its enrolled user list
+            if (syncedUsers == 0) {
+                maybeQueueAutoUserSync(effectiveSn, now, 30);
+            }
+        }
+        if (savedLogs > 0 && syncedUsers == 0 && operLogs == 0 && !"ATTLOG".equalsIgnoreCase(table) && !"RTLOG".equalsIgnoreCase(table)) {
             recordMachineLog(effectiveSn, "DATA_RECEIVED", "POST /iclock/cdata", sourceIp,
                     "Received " + savedLogs + " record(s) from terminal (table=" + nonBlankOrDefault(table, "-") + ")",
                     query, null);
@@ -369,7 +405,9 @@ public class IclockController {
                 log.info("[ADMS] Sending command to SN={}: {}", sn, nextCmd.get());
                 String friendlyCmd = nextCmd.get().contains("DATA QUERY USERINFO")
                         ? "Requested terminal to send all enrolled users"
-                        : "Sent sync command to terminal";
+                        : nextCmd.get().contains(":INFO")
+                                ? "Sent 5-minute handshake / status refresh to terminal"
+                                : "Sent sync command to terminal";
                 recordMachineLog(sn, "COMMAND_SENT", "GET /iclock/getrequest", sourceIp,
                         friendlyCmd, query, null);
                 return ResponseEntity.ok(nextCmd.get());
@@ -666,6 +704,58 @@ public class IclockController {
         } catch (Exception ex) {
             log.warn("Failed to persist machine log: {}", ex.getMessage());
         }
+    }
+
+    private void maybeQueueAutoUserSync(String sn, Instant now, long cooldownSeconds) {
+        if (sn == null || sn.isBlank()) {
+            return;
+        }
+        String key = sn.trim();
+        Instant last = lastAutoUserSync.get(key);
+        if (last == null || java.time.Duration.between(last, now).getSeconds() >= cooldownSeconds) {
+            lastAutoUserSync.put(key, now);
+            commandQueue.enqueue(key, "DATA QUERY USERINFO");
+            log.info("[ADMS] Auto-queued DATA QUERY USERINFO for SN={}", key);
+        }
+    }
+
+    private Instant parsePunchInstant(String rawTime, java.time.ZoneId zone, Instant fallback) {
+        if (rawTime != null && !rawTime.isBlank()) {
+            try {
+                java.time.LocalDateTime ldt = java.time.LocalDateTime.parse(rawTime.trim(), DEVICE_TIME_FMT);
+                return ldt.atZone(zone).toInstant();
+            } catch (Exception ignored) {
+                // fall back to server receive time
+            }
+        }
+        return fallback;
+    }
+
+    /**
+     * Classifies an incoming attendance punch based on the daily 06:00–23:59 window:
+     *  - 1st punch after 06:00 AM -> LOGIN
+     *  - Even punches (2nd, 4th, ...) -> LOGOUT (or Break Out)
+     *  - Subsequent odd punches (3rd, 5th, ...) -> LOGIN (Break Return)
+     */
+    private String classifyPunchLogType(String sn, String deviceUserId, java.time.ZonedDateTime punchZdt, java.time.ZoneId zone) {
+        java.time.LocalDate date = punchZdt.toLocalDate();
+        Instant windowStart = java.time.ZonedDateTime.of(date, java.time.LocalTime.of(6, 0), zone).toInstant();
+        Instant windowEnd = java.time.ZonedDateTime.of(date, java.time.LocalTime.of(23, 59, 59), zone).toInstant();
+        Instant punchInstant = punchZdt.toInstant();
+
+        long priorCount = attendanceLogRepository.findByDeviceSerialNumberAndDeviceUserId(sn, deviceUserId).stream()
+                .filter(l -> l.getDeviceLocalTimeRaw() != null && !l.getDeviceLocalTimeRaw().isBlank())
+                .map(l -> parsePunchInstant(l.getDeviceLocalTimeRaw(), zone, l.getServerReceivedAt()))
+                .filter(t -> !t.isBefore(windowStart) && !t.isAfter(windowEnd) && t.isBefore(punchInstant))
+                .count();
+
+        if (punchInstant.isBefore(windowStart)) {
+            return "EARLY PUNCH";
+        }
+        if (priorCount == 0) {
+            return "LOGIN";
+        }
+        return (priorCount % 2 == 1) ? "LOGOUT / BREAK OUT" : "LOGIN / BREAK IN";
     }
 
     private String nonBlankOrDefault(String value, String fallback) {

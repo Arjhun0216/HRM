@@ -3,6 +3,8 @@ package com.cryoscientific.hrm.leave;
 import com.cryoscientific.hrm.audit.AuditService;
 import com.cryoscientific.hrm.auth.UserPrincipal;
 import com.cryoscientific.hrm.common.ApiException;
+import com.cryoscientific.hrm.department.DepartmentService;
+import com.cryoscientific.hrm.employee.Employee;
 import com.cryoscientific.hrm.employee.EmployeeRepository;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
@@ -20,6 +22,9 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @RestController
 @RequiredArgsConstructor
@@ -28,6 +33,7 @@ public class LeaveController {
     private final LeaveRequestRepository leaveRequestRepository;
     private final LeaveBalanceRepository leaveBalanceRepository;
     private final EmployeeRepository employeeRepository;
+    private final DepartmentService departmentService;
     private final AuditService auditService;
 
     public record ApplyLeaveRequest(
@@ -103,10 +109,23 @@ public class LeaveController {
     // --- HR_ADMIN endpoints (/api/leaves/**) ---
 
     @GetMapping("/api/leaves")
-    public List<LeaveRequest> listAll(@RequestParam(required = false) LeaveRequest.Status status) {
-        return status != null
+    public List<LeaveRequest> listAll(@RequestParam(required = false) LeaveRequest.Status status,
+                                      @AuthenticationPrincipal UserPrincipal actor) {
+        List<LeaveRequest> all = status != null
                 ? leaveRequestRepository.findByStatusOrderByCreatedAtDesc(status)
                 : leaveRequestRepository.findAllByOrderByCreatedAtDesc();
+        Optional<Set<String>> scoped = departmentService.resolveScopedDepartmentIds(actor);
+        if (scoped.isEmpty()) {
+            return all;
+        }
+        Set<String> allowedDepts = scoped.get();
+        Set<String> allowedEmpIds = employeeRepository.findAll().stream()
+                .filter(e -> e.getDepartmentId() != null && allowedDepts.contains(e.getDepartmentId()))
+                .map(Employee::getEmployeeId)
+                .collect(Collectors.toSet());
+        return all.stream()
+                .filter(lr -> allowedEmpIds.contains(lr.getInternalEmployeeId()))
+                .toList();
     }
 
     @PostMapping("/api/leaves/{id}/approve")
@@ -150,6 +169,15 @@ public class LeaveController {
     private LeaveRequest review(String id, LeaveRequest.Status decision, ReviewRequest req, UserPrincipal actor) {
         LeaveRequest lr = leaveRequestRepository.findById(id)
                 .orElseThrow(() -> ApiException.notFound("Leave request not found: " + id));
+        Optional<Set<String>> scoped = departmentService.resolveScopedDepartmentIds(actor);
+        if (scoped.isPresent()) {
+            String empDept = employeeRepository.findByEmployeeId(lr.getInternalEmployeeId())
+                    .map(Employee::getDepartmentId)
+                    .orElse(null);
+            if (empDept == null || !scoped.get().contains(empDept)) {
+                throw ApiException.forbidden("You can only review leave requests in your department.");
+            }
+        }
         if (lr.getStatus() != LeaveRequest.Status.PENDING) {
             throw ApiException.badRequest("Only PENDING leave requests can be reviewed.");
         }

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Loader2, Eye, EyeOff } from 'lucide-react';
+import { Loader2, Eye, EyeOff, Snowflake } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { getErrorMessage } from '../api/client';
@@ -23,7 +23,8 @@ export function LoginPage() {
     try {
       const user = await login(identifier.trim(), password);
       showToast(`Signed in as ${user.username}.`, 'success');
-      navigate(user.role === 'HR_ADMIN' ? '/admin' : '/employee', { replace: true });
+      const target = (user.role === 'HR_ADMIN' || user.role === 'DEPARTMENT_HEAD') ? '/admin' : '/employee';
+      navigate(target, { replace: true });
     } catch (err) {
       setError(getErrorMessage(err, 'Invalid username/email or password.'));
     } finally {
@@ -32,34 +33,45 @@ export function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#f4f8fb]">
-      <header className="border-b border-cryo-100 bg-white px-6 py-4">
+    <div className="min-h-screen flex flex-col relative overflow-hidden">
+      {/* Ambient sky-blue ice glow */}
+      <div className="pointer-events-none fixed inset-0 overflow-hidden">
+        <div className="absolute -top-24 -left-24 h-96 w-96 rounded-full bg-sky-300/30 blur-3xl" />
+        <div className="absolute top-1/3 -right-24 h-80 w-80 rounded-full bg-cyan-300/25 blur-3xl" />
+        <div className="absolute -bottom-24 left-1/3 h-80 w-80 rounded-full bg-sky-200/40 blur-3xl" />
+      </div>
+
+      <header className="relative z-10 border-b border-sky-200/70 bg-white/75 backdrop-blur-md px-6 py-4">
         <div className="max-w-6xl mx-auto flex items-center justify-between">
           <CryoLogo />
-          <span className="text-xs font-medium text-slate-500 hidden sm:inline">
-            Internal HR & Attendance System
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50/90 px-3 py-1 text-xs font-semibold text-cryo-800">
+            <Snowflake className="h-3.5 w-3.5 text-sky-500" />
+            Internal HR & Attendance Portal
           </span>
         </div>
       </header>
 
-      <main className="flex-1 flex items-center justify-center p-6">
-        <div className="w-full max-w-md card p-8 border-t-4 border-t-cryo-600">
-          <div className="mb-6">
-            <h1 className="text-xl font-bold text-slate-900">Sign in to CryoHRM</h1>
+      <main className="relative z-10 flex-1 flex items-center justify-center p-6">
+        <div className="w-full max-w-md card p-8 border-t-4 border-t-sky-500 shadow-frost">
+          <div className="mb-6 text-center">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400 to-cryo-600 text-white shadow-frost-sm">
+              <Snowflake className="h-6 w-6" />
+            </div>
+            <h1 className="text-xl font-bold text-cryo-950">Sign in to CryoHRM</h1>
             <p className="mt-1 text-sm text-slate-500">
               CryoScientific Systems Pvt. Ltd.
             </p>
           </div>
 
           {error && (
-            <div className="mb-4 rounded-md border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700">
+            <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700">
               {error}
             </div>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label htmlFor="identifier" className="block text-sm font-medium text-slate-700 mb-1">
+              <label htmlFor="identifier" className="block text-sm font-medium text-cryo-900 mb-1">
                 Username or Email
               </label>
               <input
@@ -75,7 +87,7 @@ export function LoginPage() {
             </div>
 
             <div>
-              <label htmlFor="password" className="block text-sm font-medium text-slate-700 mb-1">
+              <label htmlFor="password" className="block text-sm font-medium text-cryo-900 mb-1">
                 Password
               </label>
               <div className="relative">
@@ -92,7 +104,7 @@ export function LoginPage() {
                 <button
                   type="button"
                   onClick={() => setShowPw((v) => !v)}
-                  className="absolute inset-y-0 right-0 px-3 text-slate-400 hover:text-cryo-700"
+                  className="absolute inset-y-0 right-0 px-3 text-slate-400 hover:text-sky-600"
                   aria-label="Toggle password visibility"
                 >
                   {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -106,13 +118,13 @@ export function LoginPage() {
             </button>
           </form>
 
-          <p className="mt-6 pt-4 border-t border-slate-100 text-center text-xs text-slate-500">
-            Authorized personnel only. Contact HR if you need account access.
+          <p className="mt-6 pt-4 border-t border-sky-100 text-center text-xs text-slate-500">
+            Manager · Department Head · Employee Access
           </p>
         </div>
       </main>
 
-      <footer className="py-4 text-center text-xs text-slate-400">
+      <footer className="relative z-10 py-4 text-center text-xs text-cryo-800/60">
         © {new Date().getFullYear()} CryoScientific Systems Pvt. Ltd.
       </footer>
     </div>

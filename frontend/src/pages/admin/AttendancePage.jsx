@@ -1,13 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { RefreshCw, Clock, Edit3 } from 'lucide-react';
-import { attendanceApi } from '../../api/services';
+import { RefreshCw, Clock, Edit3, Coffee } from 'lucide-react';
+import { attendanceApi, employeeApi } from '../../api/services';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { getErrorMessage } from '../../api/client';
 import { Modal, PageLoader, EmptyState, StatusBadge, formatMinutes, formatTime } from '../../components/Ui';
 
 export function AttendancePage() {
+  const { isManager } = useAuth();
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [rows, setRows] = useState([]);
+  const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState(false);
   const [overrideTarget, setOverrideTarget] = useState(null);
@@ -17,7 +20,9 @@ export function AttendancePage() {
   async function load() {
     setLoading(true);
     try {
-      setRows(await attendanceApi.daily(date));
+      const [att, emps] = await Promise.all([attendanceApi.daily(date), employeeApi.list()]);
+      setRows(att);
+      setEmployees(emps);
     } catch (err) {
       showToast(getErrorMessage(err), 'error');
     } finally {
@@ -26,6 +31,8 @@ export function AttendancePage() {
   }
 
   useEffect(() => { load(); }, [date]);
+
+  const empNameMap = Object.fromEntries(employees.map((e) => [e.employeeId, e.fullName]));
 
   async function handleProcess() {
     setProcessing(true);
@@ -61,55 +68,77 @@ export function AttendancePage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-900">Daily Attendance</h1>
-          <p className="text-sm text-slate-500">Calculated summaries from raw biometric logs, shifts, and approved leaves.</p>
+          <h1 className="text-2xl font-bold text-cryo-950">Daily Attendance</h1>
+          <p className="text-sm text-slate-500">First login after 6:00 AM · Last logout before 11:59 PM · Intermediate gaps tracked as breaks.</p>
         </div>
         <div className="flex items-center gap-2">
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="input w-auto" />
-          <button type="button" onClick={handleProcess} disabled={processing} className="btn-primary">
-            <RefreshCw className={`h-4 w-4 ${processing ? 'animate-spin' : ''}`} />
-            {processing ? 'Processing...' : 'Process Date'}
-          </button>
+          {isManager && (
+            <button type="button" onClick={handleProcess} disabled={processing} className="btn-primary">
+              <RefreshCw className={`h-4 w-4 ${processing ? 'animate-spin' : ''}`} />
+              {processing ? 'Processing...' : 'Process Date'}
+            </button>
+          )}
         </div>
       </div>
 
       <div className="card overflow-hidden">
         {loading ? <PageLoader /> : rows.length === 0 ? (
-          <EmptyState icon={Clock} title="No attendance summaries for this date" subtitle="Click 'Process Date' to calculate summaries from raw ADMS logs." />
+          <EmptyState icon={Clock} title="No attendance summaries for this date" subtitle={isManager ? "Click 'Process Date' to calculate summaries from raw ADMS logs." : 'Attendance has not been processed for this date yet.'} />
         ) : (
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
-              <thead className="bg-slate-50 border-b border-slate-200 text-left text-xs uppercase text-slate-500">
+              <thead className="table-head">
                 <tr>
-                  <th className="px-5 py-3">Employee ID</th>
-                  <th className="px-5 py-3">Check-In</th>
-                  <th className="px-5 py-3">Check-Out</th>
-                  <th className="px-5 py-3">Work Hours</th>
-                  <th className="px-5 py-3">Late</th>
-                  <th className="px-5 py-3">Early Out</th>
-                  <th className="px-5 py-3">Punches</th>
-                  <th className="px-5 py-3">Status</th>
-                  <th className="px-5 py-3 text-right">Override</th>
+                  <th className="px-5 py-3.5">Employee</th>
+                  <th className="px-5 py-3.5">First Login</th>
+                  <th className="px-5 py-3.5">Last Logout</th>
+                  <th className="px-5 py-3.5">Break Intervals</th>
+                  <th className="px-5 py-3.5">Net Hours</th>
+                  <th className="px-5 py-3.5">Late</th>
+                  <th className="px-5 py-3.5">Punches</th>
+                  <th className="px-5 py-3.5">Status</th>
+                  {isManager && <th className="px-5 py-3.5 text-right">Override</th>}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-sky-100/80">
                 {rows.map((r) => (
-                  <tr key={r.id}>
-                    <td className="px-5 py-3 font-mono font-semibold text-cryo-700">{r.internalEmployeeId}</td>
-                    <td className="px-5 py-3">{formatTime(r.firstCheckIn)}</td>
-                    <td className="px-5 py-3">{formatTime(r.lastCheckOut)}</td>
-                    <td className="px-5 py-3 font-medium">{formatMinutes(r.totalWorkMinutes)}</td>
-                    <td className="px-5 py-3 text-amber-700">{r.lateMinutes > 0 ? `${r.lateMinutes}m` : '—'}</td>
-                    <td className="px-5 py-3 text-rose-700">{r.earlyDepartureMinutes > 0 ? `${r.earlyDepartureMinutes}m` : '—'}</td>
-                    <td className="px-5 py-3">{r.punchCount}</td>
+                  <tr key={r.id} className="hover:bg-sky-50/40">
                     <td className="px-5 py-3">
+                      <p className="font-semibold text-cryo-950">{empNameMap[r.internalEmployeeId] || r.internalEmployeeId}</p>
+                      <p className="font-mono text-[11px] text-sky-700">{r.internalEmployeeId}</p>
+                    </td>
+                    <td className="px-5 py-3 text-emerald-700 font-medium whitespace-nowrap">{formatTime(r.firstCheckIn)}</td>
+                    <td className="px-5 py-3 text-cryo-700 font-medium whitespace-nowrap">{formatTime(r.lastCheckOut)}</td>
+                    <td className="px-5 py-3 text-xs">
+                      {r.breaks && r.breaks.length > 0 ? (
+                        <div className="space-y-1">
+                          {r.breaks.map((b, idx) => (
+                            <span key={idx} className="inline-flex items-center gap-1 mr-1 rounded-lg bg-sky-50 border border-sky-200 px-2 py-0.5 text-cryo-800 whitespace-nowrap">
+                              <Coffee className="h-3 w-3 text-sky-500" />
+                              {formatTime(b.start)}–{b.end ? formatTime(b.end) : 'open'} ({b.durationMinutes}m)
+                            </span>
+                          ))}
+                        </div>
+                      ) : r.totalBreakMinutes > 0 ? (
+                        <span className="text-slate-600">{r.totalBreakMinutes}m (shift)</span>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
+                    </td>
+                    <td className="px-5 py-3 font-semibold text-cryo-950 whitespace-nowrap">{formatMinutes(r.totalWorkMinutes)}</td>
+                    <td className="px-5 py-3 text-amber-700 whitespace-nowrap">{r.lateMinutes > 0 ? `${r.lateMinutes}m` : '—'}</td>
+                    <td className="px-5 py-3">{r.punchCount}</td>
+                    <td className="px-5 py-3 whitespace-nowrap">
                       <StatusBadge value={r.status} />
                       {r.manualOverride && <span className="ml-1.5 text-[10px] font-semibold text-slate-500">(edited)</span>}
                     </td>
-                    <td className="px-5 py-3 text-right">
-                      <button type="button" onClick={() => { setOverrideTarget(r); setOverrideForm({ status: r.status, note: '' }); }}
-                        className="btn-secondary text-xs px-2.5 py-1.5"><Edit3 className="h-3.5 w-3.5" /> Fix</button>
-                    </td>
+                    {isManager && (
+                      <td className="px-5 py-3 text-right">
+                        <button type="button" onClick={() => { setOverrideTarget(r); setOverrideForm({ status: r.status, note: '' }); }}
+                          className="btn-secondary text-xs px-2.5 py-1.5"><Edit3 className="h-3.5 w-3.5" /> Fix</button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

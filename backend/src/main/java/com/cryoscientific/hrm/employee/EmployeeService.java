@@ -5,7 +5,11 @@ import com.cryoscientific.hrm.auth.Role;
 import com.cryoscientific.hrm.auth.User;
 import com.cryoscientific.hrm.auth.UserPrincipal;
 import com.cryoscientific.hrm.auth.UserRepository;
+import com.cryoscientific.hrm.biometric.DeviceUser;
+import com.cryoscientific.hrm.biometric.DeviceUserRepository;
 import com.cryoscientific.hrm.common.ApiException;
+import com.cryoscientific.hrm.department.Department;
+import com.cryoscientific.hrm.department.DepartmentRepository;
 import com.cryoscientific.hrm.department.DepartmentService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -16,6 +20,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -23,6 +29,8 @@ public class EmployeeService {
 
     private final EmployeeRepository employeeRepository;
     private final DepartmentService departmentService;
+    private final DepartmentRepository departmentRepository;
+    private final DeviceUserRepository deviceUserRepository;
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuditService auditService;
@@ -101,9 +109,20 @@ public class EmployeeService {
     }
 
     public List<EmployeeResponse> findAll(String departmentId) {
+        return findAllForActor(departmentId, null);
+    }
+
+    public List<EmployeeResponse> findAllForActor(String departmentId, UserPrincipal actor) {
+        Optional<Set<String>> scoped = departmentService.resolveScopedDepartmentIds(actor);
         List<Employee> employees = (departmentId != null && !departmentId.isBlank())
                 ? employeeRepository.findByDepartmentId(departmentId.trim())
                 : employeeRepository.findAll();
+        if (scoped.isPresent()) {
+            Set<String> allowed = scoped.get();
+            employees = employees.stream()
+                    .filter(e -> e.getDepartmentId() != null && allowed.contains(e.getDepartmentId()))
+                    .toList();
+        }
         return employees.stream().map(EmployeeResponse::from).toList();
     }
 
@@ -152,8 +171,41 @@ public class EmployeeService {
     }
 
     public void delete(String id) {
+        delete(id, null);
+    }
+
+    public void delete(String id, UserPrincipal actor) {
         Employee existing = getOrThrow(id);
+        String empId = existing.getEmployeeId();
+
+        // Remove linked login account (never delete an HR_ADMIN accidentally via employee delete)
+        userRepository.findByEmployeeId(empId).ifPresent(user -> {
+            if (user.getRole() != Role.HR_ADMIN) {
+                userRepository.delete(user);
+            }
+        });
+
+        // Unlink any biometric machine user records so they can be re-imported or remapped cleanly
+        for (DeviceUser du : deviceUserRepository.findByInternalEmployeeId(empId)) {
+            du.setInternalEmployeeId(null);
+            du.setLinkStatus(DeviceUser.LinkStatus.UNLINKED);
+            du.setMappedBy(null);
+            du.setMappedAt(null);
+            du.setUpdatedAt(Instant.now());
+            deviceUserRepository.save(du);
+        }
+
+        // Clear department head assignment if this employee led any department
+        for (Department dept : departmentRepository.findByHeadEmployeeId(empId)) {
+            dept.setHeadEmployeeId(null);
+            dept.setUpdatedAt(Instant.now());
+            departmentRepository.save(dept);
+        }
+
         employeeRepository.delete(existing);
+        auditService.record(actor, "EMPLOYEE_DELETED", "employees", id,
+                Map.of("summary", "Deleted employee " + existing.getFullName() + " (" + empId + ") and unlinked login/terminal records",
+                        "employeeId", empId));
     }
 
     public EmployeeResponse assignDepartment(String id, String departmentId, UserPrincipal actor) {

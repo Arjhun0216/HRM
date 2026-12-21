@@ -39,6 +39,8 @@ export const biometricApi = {
   listDeviceUsers: (status) => api.get('/biometric/device-users', { params: status ? { status } : {} }).then((r) => r.data),
   syncDeviceUsers: (serialNumber) =>
     api.post('/biometric/sync-users', null, { params: serialNumber ? { serialNumber } : {} }).then((r) => r.data),
+  triggerHandshake: (serialNumber) =>
+    api.post('/biometric/handshake', null, { params: serialNumber ? { serialNumber } : {} }).then((r) => r.data),
   mapDeviceUser: (id, internalEmployeeId) =>
     api.post(`/biometric/device-users/${id}/map`, { internalEmployeeId }).then((r) => r.data),
   listRawLogs: () => api.get('/biometric/attendance-logs').then((r) => r.data),
