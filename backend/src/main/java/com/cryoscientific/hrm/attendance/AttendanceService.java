@@ -48,17 +48,34 @@ public class AttendanceService {
      */
     public List<AttendanceDaily> processDate(LocalDate date) {
         ZoneId zone = getOrgZone();
+        boolean isToday = date.equals(LocalDate.now(zone));
+        String datePrefix = date.toString();
+
+        // Include logs whose deviceLocalTimeRaw matches this date OR arrived near this date (never miss offline/delayed pushes)
         Instant dayStart = date.atStartOfDay(zone).toInstant();
         Instant dayEnd = date.plusDays(1).atStartOfDay(zone).toInstant();
-
-        // Fetch logs slightly wider to capture device timestamps that arrived slightly late
-        List<AttendanceLog> logs = attendanceLogRepository.findByServerReceivedAtBetween(
+        List<AttendanceLog> recentWindow = attendanceLogRepository.findByServerReceivedAtBetween(
                 dayStart.minus(Duration.ofHours(6)),
                 dayEnd.plus(Duration.ofHours(18))
         );
 
+        Map<String, AttendanceLog> uniqueLogs = new LinkedHashMap<>();
+        for (AttendanceLog entry : recentWindow) {
+            if (entry.getId() != null) {
+                uniqueLogs.put(entry.getId(), entry);
+            }
+        }
+        // Also scan any delayed logs whose deviceLocalTimeRaw matches this date
+        for (AttendanceLog entry : attendanceLogRepository.findAll()) {
+            if (entry.getDeviceLocalTimeRaw() != null && entry.getDeviceLocalTimeRaw().trim().startsWith(datePrefix)) {
+                if (entry.getId() != null) {
+                    uniqueLogs.putIfAbsent(entry.getId(), entry);
+                }
+            }
+        }
+
         Map<String, List<AttendanceLog>> logsByEmployee = new HashMap<>();
-        for (AttendanceLog entry : logs) {
+        for (AttendanceLog entry : uniqueLogs.values()) {
             if (entry.getInternalEmployeeId() == null || entry.getInternalEmployeeId().isBlank()) {
                 continue;
             }
@@ -108,7 +125,7 @@ public class AttendanceService {
             Shift shift = emp.getShiftId() != null ? shiftMap.get(emp.getShiftId()) : null;
             boolean onLeave = onLeaveEmployeeIds.contains(emp.getEmployeeId());
 
-            AttendanceCalculator.DailyComputation comp = calculator.calculate(date, punchTimes, shift, onLeave, zone);
+            AttendanceCalculator.DailyComputation comp = calculator.calculate(date, punchTimes, shift, onLeave, zone, isToday);
 
             AttendanceDaily daily = existingOpt.orElseGet(() -> AttendanceDaily.builder()
                     .internalEmployeeId(emp.getEmployeeId())
@@ -133,6 +150,73 @@ public class AttendanceService {
         }
 
         return results;
+    }
+
+    /**
+     * Immediately recalculates a single employee's daily attendance when a fingerprint/face punch arrives.
+     * Respects manual HR overrides.
+     */
+    public void processDateForEmployee(String employeeId, LocalDate date) {
+        if (employeeId == null || employeeId.isBlank() || date == null) {
+            return;
+        }
+        Optional<Employee> empOpt = employeeRepository.findByEmployeeId(employeeId);
+        if (empOpt.isEmpty()) {
+            return;
+        }
+        Optional<AttendanceDaily> existingOpt = attendanceDailyRepository
+                .findByInternalEmployeeIdAndDate(employeeId, date);
+        if (existingOpt.isPresent() && existingOpt.get().isManualOverride()) {
+            return;
+        }
+
+        ZoneId zone = getOrgZone();
+        boolean isToday = date.equals(LocalDate.now(zone));
+        Employee emp = empOpt.get();
+
+        List<AttendanceLog> empLogs = attendanceLogRepository.findByInternalEmployeeId(employeeId).stream()
+                .filter(entry -> {
+                    Instant ts = resolvePunchTimestamp(entry, zone);
+                    return ts != null && ts.atZone(zone).toLocalDate().equals(date);
+                })
+                .toList();
+
+        List<Instant> punchTimes = empLogs.stream()
+                .map(l -> resolvePunchTimestamp(l, zone))
+                .filter(Objects::nonNull)
+                .toList();
+        List<String> sourceLogIds = empLogs.stream().map(AttendanceLog::getId).toList();
+        Shift shift = emp.getShiftId() != null ? shiftRepository.findById(emp.getShiftId()).orElse(null) : null;
+        boolean onLeave = !leaveRequestRepository
+                .findByStatusAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
+                        LeaveRequest.Status.APPROVED, date, date)
+                .stream()
+                .filter(lr -> employeeId.equals(lr.getInternalEmployeeId()))
+                .toList()
+                .isEmpty();
+
+        AttendanceCalculator.DailyComputation comp = calculator.calculate(date, punchTimes, shift, onLeave, zone, isToday);
+        Instant now = Instant.now();
+
+        AttendanceDaily daily = existingOpt.orElseGet(() -> AttendanceDaily.builder()
+                .internalEmployeeId(employeeId)
+                .date(date)
+                .build());
+
+        daily.setShiftId(emp.getShiftId());
+        daily.setFirstCheckIn(comp.firstCheckIn());
+        daily.setLastCheckOut(comp.lastCheckOut());
+        daily.setBreaks(comp.breaks());
+        daily.setTotalBreakMinutes(comp.totalBreakMinutes());
+        daily.setTotalWorkMinutes(comp.totalWorkMinutes());
+        daily.setLateMinutes(comp.lateMinutes());
+        daily.setEarlyDepartureMinutes(comp.earlyDepartureMinutes());
+        daily.setPunchCount(comp.punchCount());
+        daily.setStatus(comp.status());
+        daily.setSourceLogIds(sourceLogIds);
+        daily.setCalculatedAt(now);
+        daily.setUpdatedAt(now);
+        attendanceDailyRepository.save(daily);
     }
 
     public AttendanceDaily overrideDaily(String id,
@@ -173,11 +257,16 @@ public class AttendanceService {
     private Instant resolvePunchTimestamp(AttendanceLog entry, ZoneId zone) {
         String raw = entry.getDeviceLocalTimeRaw();
         if (raw != null && !raw.isBlank()) {
+            String normalized = raw.trim().replace('T', ' ');
             try {
-                LocalDateTime ldt = LocalDateTime.parse(raw.trim(), DEVICE_TIME_FMT);
+                LocalDateTime ldt = LocalDateTime.parse(normalized, DEVICE_TIME_FMT);
                 return ldt.atZone(zone).toInstant();
             } catch (Exception ignored) {
-                // Fall back to serverReceivedAt only if deviceLocalTimeRaw format wasn't standard
+                try {
+                    return Instant.parse(raw.trim());
+                } catch (Exception ignored2) {
+                    // Fall back to serverReceivedAt only if deviceLocalTimeRaw format wasn't standard
+                }
             }
         }
         return entry.getServerReceivedAt();

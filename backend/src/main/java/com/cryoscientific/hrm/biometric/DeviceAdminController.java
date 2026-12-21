@@ -107,6 +107,7 @@ public class DeviceAdminController {
 
         for (Device dev : targets) {
             commandQueue.enqueue(dev.getSerialNumber(), "DATA QUERY USERINFO");
+            commandQueue.enqueue(dev.getSerialNumber(), "CHECK");
         }
 
         auditService.record(actor, "DEVICE_SYNC_REQUESTED", "devices",
@@ -120,7 +121,7 @@ public class DeviceAdminController {
     }
 
     /**
-     * Manually invokes an immediate ADMS handshake (INFO + USERINFO query) for active terminals.
+     * Manually invokes an immediate ADMS handshake (INFO + CHECK + USERINFO query) for active terminals.
      */
     @PostMapping("/handshake")
     public Map<String, Object> triggerHandshake(@RequestParam(required = false) String serialNumber,
@@ -135,6 +136,7 @@ public class DeviceAdminController {
 
         for (Device dev : targets) {
             commandQueue.enqueue(dev.getSerialNumber(), "INFO");
+            commandQueue.enqueue(dev.getSerialNumber(), "CHECK");
             commandQueue.enqueue(dev.getSerialNumber(), "DATA QUERY USERINFO");
         }
 

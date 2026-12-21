@@ -108,6 +108,17 @@ class AttendanceCalculatorTest {
     }
 
     @Test
+    void marksSinglePunchAsPresentWhileWorkdayIsInProgress() {
+        LocalDate monday = LocalDate.of(2026, 12, 14);
+        var res = calculator.calculate(monday, List.of(atIst(monday, 9, 2)), generalShift(), false, IST, true);
+
+        assertThat(res.status()).isEqualTo(AttendanceDaily.Status.PRESENT);
+        assertThat(res.firstCheckIn()).isEqualTo(atIst(monday, 9, 2));
+        assertThat(res.lastCheckOut()).isNull();
+        assertThat(res.punchCount()).isEqualTo(1);
+    }
+
+    @Test
     void returnsOnLeaveWhenApprovedLeaveExists() {
         LocalDate monday = LocalDate.of(2026, 12, 14);
         var res = calculator.calculate(monday, List.of(), generalShift(), true, IST);

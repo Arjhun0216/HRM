@@ -377,12 +377,17 @@ export function EmployeesPage() {
                 <Fingerprint className="h-5 w-5" />
               </div>
               <div>
-                <p className="text-sm font-semibold text-slate-900">Office Attendance Terminal Sync</p>
+                <p className="text-sm font-semibold text-cryo-950">Office Attendance Terminal Sync</p>
                 <p className="text-xs text-slate-500">
                   {devices.length === 0
                     ? 'No terminal registered yet.'
                     : devices.map((d) => `${d.deviceName} (${d.serialNumber})${d.reportedUserCount != null ? ` · ${d.reportedUserCount} user(s) on machine` : ''}`).join('  |  ')}
                 </p>
+                {devices.some((d) => d.reportedUserCount != null && d.reportedUserCount > deviceUsers.filter((u) => u.deviceSerialNumber === d.serialNumber).length) && (
+                  <p className="mt-1 text-xs font-semibold text-amber-700">
+                    Some users on the terminal are not synced yet ({deviceUsers.length} synced). Click "Sync from Machine" to pull all enrolled users.
+                  </p>
+                )}
               </div>
             </div>
             <button type="button" onClick={handleSyncMachine} disabled={syncing} className="btn-primary shrink-0">

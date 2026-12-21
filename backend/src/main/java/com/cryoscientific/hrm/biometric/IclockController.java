@@ -1,5 +1,6 @@
 package com.cryoscientific.hrm.biometric;
 
+import com.cryoscientific.hrm.attendance.AttendanceService;
 import com.cryoscientific.hrm.audit.AuditService;
 import com.cryoscientific.hrm.auth.Role;
 import com.cryoscientific.hrm.auth.User;
@@ -54,6 +55,7 @@ public class IclockController {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuditService auditService;
+    private final AttendanceService attendanceService;
     private final AdmsCommandQueue commandQueue;
     private final AdmsPayloadParser parser = new AdmsPayloadParser();
 
@@ -160,7 +162,8 @@ public class IclockController {
         log.info("[ADMS] POST /iclock/cdata SN={} table={} Stamp={} ip={} query={} bytes={}",
                 sn, table, stamp, sourceIp, query, safeBody.length());
         if (!parser.isBiometricTemplateTable(table) && !"options".equalsIgnoreCase(table) && !safeBody.isBlank()) {
-            String preview = safeBody.length() > 300 ? safeBody.substring(0, 300) + "..." : safeBody;
+            int maxLen = ("USERINFO".equalsIgnoreCase(table) || "USER".equalsIgnoreCase(table) || "OPERLOG".equalsIgnoreCase(table)) ? 1000 : 400;
+            String preview = safeBody.length() > maxLen ? safeBody.substring(0, maxLen) + "..." : safeBody;
             log.info("[ADMS] Payload preview (SN={}, table={}): {}", sn, table, preview.replace("\r", "").replace("\n", " | "));
         }
 
@@ -218,108 +221,132 @@ public class IclockController {
         String firstUserDesc = null;
         java.util.List<String> operDetails = new java.util.ArrayList<>();
         java.time.ZoneId orgZone = java.time.ZoneId.of(appTimezone);
+        java.util.Set<String> employeesToRecalc = new java.util.LinkedHashSet<>();
 
         for (String line : safeBody.split("\\r?\\n")) {
-            String trimmed = line.trim();
+            String trimmed = line.replace("\uFEFF", "").trim();
             if (trimmed.isEmpty()) {
                 continue;
             }
 
-            AdmsPayloadParser.ParsedLine parsed = parser.parseLine(table, trimmed);
+            try {
+                AdmsPayloadParser.ParsedLine parsed = parser.parseLine(table, trimmed);
 
-            if (parsed.kind() == AdmsPayloadParser.RecordKind.IGNORED_BIOMETRIC_TEMPLATE) {
-                skippedTemplates++;
-                continue;
-            }
+                if (parsed.kind() == AdmsPayloadParser.RecordKind.IGNORED_BIOMETRIC_TEMPLATE) {
+                    skippedTemplates++;
+                    continue;
+                }
 
-            if (parsed.kind() == AdmsPayloadParser.RecordKind.DEVICE_USER) {
-                UpsertResult upserted = upsertDeviceUser(effectiveSn, parsed.deviceUserId(), parsed.deviceUserName(), now);
-                String display = (parsed.deviceUserName() != null && !parsed.deviceUserName().isBlank())
-                        ? parsed.deviceUserName() + " (Machine ID: " + parsed.deviceUserId() + ")"
-                        : "Machine ID: " + parsed.deviceUserId();
-                if (firstUserDesc == null) {
-                    firstUserDesc = display;
+                if (parsed.kind() == AdmsPayloadParser.RecordKind.DEVICE_USER) {
+                    UpsertResult upserted = upsertDeviceUser(effectiveSn, parsed.deviceUserId(), parsed.deviceUserName(), now);
+                    String display = (parsed.deviceUserName() != null && !parsed.deviceUserName().isBlank())
+                            ? parsed.deviceUserName() + " (Machine ID: " + parsed.deviceUserId() + ")"
+                            : "Machine ID: " + parsed.deviceUserId();
+                    if (firstUserDesc == null) {
+                        firstUserDesc = display;
+                    }
+                    if (upserted.created()) {
+                        auditService.record(null, "DEVICE_USER_SYNCED", "device_users", parsed.deviceUserId(),
+                                Map.of("summary", "New user registered on terminal: " + display,
+                                        "deviceSerialNumber", effectiveSn,
+                                        "deviceUserId", parsed.deviceUserId()));
+                    }
+                    syncedUsers++;
+                    continue;
                 }
-                if (upserted.created()) {
-                    auditService.record(null, "DEVICE_USER_SYNCED", "device_users", parsed.deviceUserId(),
-                            Map.of("summary", "New user registered on terminal: " + display,
-                                    "deviceSerialNumber", effectiveSn,
-                                    "deviceUserId", parsed.deviceUserId()));
-                }
-                syncedUsers++;
-                continue;
-            }
 
-            if (parsed.kind() == AdmsPayloadParser.RecordKind.OPERLOG) {
-                operLogs++;
-                if (operDetails.size() < 3) {
-                    operDetails.add(describeOperLogLine(effectiveSn, trimmed));
-                }
-            }
-
-            // Ensure any device user ID seen in attendance exists as a machine user & linked employee
-            String linkedEmployeeId = null;
-            String deviceUserName = null;
-            if (parsed.deviceUserId() != null) {
-                UpsertResult upserted = upsertDeviceUser(effectiveSn, parsed.deviceUserId(), null, now);
-                deviceUserName = upserted.user().getDeviceUserName();
-                if (upserted.user().getLinkStatus() == DeviceUser.LinkStatus.LINKED) {
-                    linkedEmployeeId = upserted.user().getInternalEmployeeId();
-                }
-                if (parsed.kind() == AdmsPayloadParser.RecordKind.ATTENDANCE) {
-                    DeviceUser du = upserted.user();
-                    Instant punchTime = parsePunchInstant(parsed.deviceLocalTimeRaw(), orgZone, now);
-                    if (du.getLastPunchAt() == null || punchTime.isAfter(du.getLastPunchAt())) {
-                        du.setLastPunchAt(punchTime);
-                        du.setUpdatedAt(now);
-                        deviceUserRepository.save(du);
+                if (parsed.kind() == AdmsPayloadParser.RecordKind.OPERLOG) {
+                    operLogs++;
+                    if (operDetails.size() < 3) {
+                        operDetails.add(describeOperLogLine(effectiveSn, trimmed));
                     }
                 }
-            }
 
-            // Deduplicate identical raw lines per device & table
-            String dedupKey = sha256(effectiveSn + "|" + (table == null ? "" : table) + "|" + trimmed);
-            if (attendanceLogRepository.existsByDedupKey(dedupKey)) {
-                continue;
-            }
-
-            AttendanceLog entry = AttendanceLog.builder()
-                    .dedupKey(dedupKey)
-                    .deviceSerialNumber(effectiveSn)
-                    .deviceUserId(parsed.deviceUserId())
-                    .internalEmployeeId(linkedEmployeeId)
-                    .tableType(table)
-                    .deviceLocalTimeRaw(parsed.deviceLocalTimeRaw())
-                    .punchStatusRaw(parsed.punchStatusRaw())
-                    .verifyTypeRaw(parsed.verifyTypeRaw())
-                    .workCodeRaw(parsed.workCodeRaw())
-                    .rawPayload(parsed.rawLine())
-                    .queryString(query)
-                    .sourceIp(sourceIp)
-                    .serverReceivedAt(now)
-                    .parseStatus(parsed.parseStatus())
-                    .build();
-
-            try {
-                attendanceLogRepository.save(entry);
-                savedLogs++;
-
-                // Emit a dedicated, human-readable MachineLog for every attendance punch
-                if (parsed.kind() == AdmsPayloadParser.RecordKind.ATTENDANCE && parsed.deviceUserId() != null) {
-                    String personName = resolveDisplayName(effectiveSn, parsed.deviceUserId(), linkedEmployeeId, deviceUserName);
-                    Instant punchInstant = parsePunchInstant(parsed.deviceLocalTimeRaw(), orgZone, now);
-                    java.time.ZonedDateTime punchZdt = punchInstant.atZone(orgZone);
-                    String logType = classifyPunchLogType(effectiveSn, parsed.deviceUserId(), punchZdt, orgZone);
-                    String eventType = logType.startsWith("LOGOUT") || logType.startsWith("BREAK OUT")
-                            ? "ATTENDANCE_LOGOUT"
-                            : "ATTENDANCE_LOGIN";
-                    String formattedTime = punchZdt.format(DISPLAY_TIME_FMT);
-                    String desc = personName + " — " + logType + " at " + formattedTime
-                            + " (Machine ID: " + parsed.deviceUserId() + ")";
-                    recordMachineLog(effectiveSn, eventType, "POST /iclock/cdata", sourceIp, desc, query, null);
+                // Ensure any device user ID seen in attendance exists as a machine user & linked employee
+                String linkedEmployeeId = null;
+                String deviceUserName = null;
+                if (parsed.deviceUserId() != null) {
+                    UpsertResult upserted = upsertDeviceUser(effectiveSn, parsed.deviceUserId(), null, now);
+                    deviceUserName = upserted.user().getDeviceUserName();
+                    if (upserted.user().getLinkStatus() == DeviceUser.LinkStatus.LINKED) {
+                        linkedEmployeeId = upserted.user().getInternalEmployeeId();
+                    }
+                    if (parsed.kind() == AdmsPayloadParser.RecordKind.ATTENDANCE) {
+                        DeviceUser du = upserted.user();
+                        Instant punchTime = parsePunchInstant(parsed.deviceLocalTimeRaw(), orgZone, now);
+                        if (du.getLastPunchAt() == null || punchTime.isAfter(du.getLastPunchAt())) {
+                            du.setLastPunchAt(punchTime);
+                            du.setUpdatedAt(now);
+                            deviceUserRepository.save(du);
+                        }
+                    }
                 }
-            } catch (DuplicateKeyException ignored) {
-                // Concurrent retry safely deduplicated
+
+                // Deduplicate identical raw lines per device & table
+                String dedupKey = sha256(effectiveSn + "|" + (table == null ? "" : table) + "|" + trimmed);
+                if (attendanceLogRepository.existsByDedupKey(dedupKey)) {
+                    // Even on duplicate retry, ensure today's attendance summary exists if previously missed
+                    if (parsed.kind() == AdmsPayloadParser.RecordKind.ATTENDANCE && linkedEmployeeId != null) {
+                        Instant punchInstant = parsePunchInstant(parsed.deviceLocalTimeRaw(), orgZone, now);
+                        employeesToRecalc.add(linkedEmployeeId + "|" + punchInstant.atZone(orgZone).toLocalDate());
+                    }
+                    continue;
+                }
+
+                AttendanceLog entry = AttendanceLog.builder()
+                        .dedupKey(dedupKey)
+                        .deviceSerialNumber(effectiveSn)
+                        .deviceUserId(parsed.deviceUserId())
+                        .internalEmployeeId(linkedEmployeeId)
+                        .tableType(table)
+                        .deviceLocalTimeRaw(parsed.deviceLocalTimeRaw())
+                        .punchStatusRaw(parsed.punchStatusRaw())
+                        .verifyTypeRaw(parsed.verifyTypeRaw())
+                        .workCodeRaw(parsed.workCodeRaw())
+                        .rawPayload(parsed.rawLine())
+                        .queryString(query)
+                        .sourceIp(sourceIp)
+                        .serverReceivedAt(now)
+                        .parseStatus(parsed.parseStatus())
+                        .build();
+
+                try {
+                    attendanceLogRepository.save(entry);
+                    savedLogs++;
+
+                    // Emit a dedicated, human-readable MachineLog for every attendance punch & schedule instant daily calc
+                    if (parsed.kind() == AdmsPayloadParser.RecordKind.ATTENDANCE && parsed.deviceUserId() != null) {
+                        String personName = resolveDisplayName(effectiveSn, parsed.deviceUserId(), linkedEmployeeId, deviceUserName);
+                        Instant punchInstant = parsePunchInstant(parsed.deviceLocalTimeRaw(), orgZone, now);
+                        java.time.ZonedDateTime punchZdt = punchInstant.atZone(orgZone);
+                        String logType = classifyPunchLogType(effectiveSn, parsed.deviceUserId(), punchZdt, orgZone);
+                        String eventType = logType.startsWith("LOGOUT") || logType.startsWith("BREAK OUT")
+                                ? "ATTENDANCE_LOGOUT"
+                                : "ATTENDANCE_LOGIN";
+                        String formattedTime = punchZdt.format(DISPLAY_TIME_FMT);
+                        String desc = personName + " — " + logType + " at " + formattedTime
+                                + " (Machine ID: " + parsed.deviceUserId() + ")";
+                        recordMachineLog(effectiveSn, eventType, "POST /iclock/cdata", sourceIp, desc, query, null);
+
+                        if (linkedEmployeeId != null) {
+                            employeesToRecalc.add(linkedEmployeeId + "|" + punchZdt.toLocalDate());
+                        }
+                    }
+                } catch (DuplicateKeyException ignored) {
+                    // Concurrent retry safely deduplicated
+                }
+            } catch (Exception ex) {
+                log.error("[ADMS] Failed to process line in table={} for SN={}: '{}' -> {}", table, effectiveSn, trimmed, ex.getMessage(), ex);
+            }
+        }
+
+        // Immediately mark/recalculate daily attendance for every employee who punched in this push!
+        for (String key : employeesToRecalc) {
+            try {
+                String[] parts = key.split("\\|", 2);
+                attendanceService.processDateForEmployee(parts[0], LocalDate.parse(parts[1]));
+            } catch (Exception ex) {
+                log.warn("[ADMS] Failed to recalculate daily attendance for {}: {}", key, ex.getMessage());
             }
         }
 
@@ -501,10 +528,15 @@ public class IclockController {
             }
         }
 
-        // Update existing auto-created employee name/username if previously placeholder
-        if (du.getLinkStatus() != DeviceUser.LinkStatus.LINKED) {
+        // Heal stale links (e.g., linked employee was previously deleted) & auto-create missing employee records
+        boolean hasValidEmployee = du.getLinkStatus() == DeviceUser.LinkStatus.LINKED
+                && du.getInternalEmployeeId() != null
+                && !du.getInternalEmployeeId().isBlank()
+                && employeeRepository.existsByEmployeeId(du.getInternalEmployeeId());
+
+        if (!hasValidEmployee) {
             du = ensureEmployeeFromDeviceUser(du, now);
-        } else if (deviceUserName != null && !deviceUserName.isBlank() && du.getInternalEmployeeId() != null) {
+        } else if (deviceUserName != null && !deviceUserName.isBlank()) {
             String realName = deviceUserName.trim();
             employeeRepository.findByEmployeeId(du.getInternalEmployeeId()).ifPresent(emp -> {
                 if (emp.getFullName() != null && emp.getFullName().startsWith("Terminal User ")) {
@@ -548,10 +580,15 @@ public class IclockController {
                     .createdAt(now)
                     .updatedAt(now)
                     .build();
-            Employee saved = employeeRepository.save(created);
-            auditService.record(null, "EMPLOYEE_CREATED", "employees", saved.getId(),
-                    Map.of("summary", "Auto-added from terminal: " + fullName + " (" + empId + ")", "employeeId", empId));
-            return saved;
+            try {
+                Employee saved = employeeRepository.save(created);
+                auditService.record(null, "EMPLOYEE_CREATED", "employees", saved.getId(),
+                        Map.of("summary", "Auto-added from terminal: " + fullName + " (" + empId + ")", "employeeId", empId));
+                return saved;
+            } catch (DuplicateKeyException ex) {
+                return employeeRepository.findByEmployeeId(empId)
+                        .orElseThrow(() -> ex);
+            }
         });
 
         // Auto-create linked login account (username = employee name, default password = 1234567890)
@@ -563,16 +600,30 @@ public class IclockController {
             String acctEmail = userRepository.existsByEmail(employee.getEmail())
                     ? empId.toLowerCase(Locale.ROOT) + "." + System.currentTimeMillis() + "@pending.cryohrm.local"
                     : employee.getEmail();
-            userRepository.save(User.builder()
-                    .username(username)
-                    .email(acctEmail)
-                    .passwordHash(passwordEncoder.encode(defaultEmployeePassword))
-                    .role(Role.EMPLOYEE)
-                    .employeeId(employee.getEmployeeId())
-                    .active(true)
-                    .mustChangePassword(true)
-                    .createdAt(now)
-                    .build());
+            try {
+                userRepository.save(User.builder()
+                        .username(username)
+                        .email(acctEmail)
+                        .passwordHash(passwordEncoder.encode(defaultEmployeePassword))
+                        .role(Role.EMPLOYEE)
+                        .employeeId(employee.getEmployeeId())
+                        .active(true)
+                        .mustChangePassword(true)
+                        .createdAt(now)
+                        .build());
+            } catch (DuplicateKeyException ex) {
+                String fallbackUser = baseUsername + " " + empId.toLowerCase(Locale.ROOT) + " " + (System.currentTimeMillis() % 10000);
+                userRepository.save(User.builder()
+                        .username(fallbackUser)
+                        .email(empId.toLowerCase(Locale.ROOT) + "." + System.currentTimeMillis() + "@pending.cryohrm.local")
+                        .passwordHash(passwordEncoder.encode(defaultEmployeePassword))
+                        .role(Role.EMPLOYEE)
+                        .employeeId(employee.getEmployeeId())
+                        .active(true)
+                        .mustChangePassword(true)
+                        .createdAt(now)
+                        .build());
+            }
         }
 
         du.setInternalEmployeeId(employee.getEmployeeId());

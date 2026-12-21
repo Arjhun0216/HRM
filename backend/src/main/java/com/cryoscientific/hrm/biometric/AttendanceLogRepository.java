@@ -15,5 +15,7 @@ public interface AttendanceLogRepository extends MongoRepository<AttendanceLog, 
 
     List<AttendanceLog> findByDeviceSerialNumberAndDeviceUserId(String deviceSerialNumber, String deviceUserId);
 
+    List<AttendanceLog> findByInternalEmployeeId(String internalEmployeeId);
+
     List<AttendanceLog> findByServerReceivedAtBetween(Instant start, Instant end);
 }

@@ -116,11 +116,11 @@ export function BiometricPage() {
         </div>
       </div>
 
-      <div className="flex gap-2 border-b border-slate-200 overflow-x-auto">
+      <div className="flex gap-2 border-b border-sky-200/80 overflow-x-auto">
         {tabs.map((t) => (
           <button key={t.id} type="button" onClick={() => setTab(t.id)}
-            className={`px-4 py-2.5 text-sm font-medium border-b-2 whitespace-nowrap transition-colors ${
-              tab === t.id ? 'border-cryo-600 text-cryo-700' : 'border-transparent text-slate-500 hover:text-slate-900'
+            className={`px-4 py-2.5 text-sm font-semibold border-b-2 whitespace-nowrap transition-colors ${
+              tab === t.id ? 'border-sky-600 text-cryo-800' : 'border-transparent text-slate-500 hover:text-cryo-800'
             }`}>{t.label}</button>
         ))}
       </div>
@@ -130,7 +130,7 @@ export function BiometricPage() {
           {devices.length === 0 ? <EmptyState icon={Fingerprint} title="No devices registered" /> : (
             <div className="overflow-x-auto">
               <table className="min-w-full text-sm">
-                <thead className="bg-slate-50 border-b border-slate-200 text-left text-xs uppercase text-slate-500">
+                <thead className="table-head">
                   <tr>
                     <th className="px-5 py-3">Device / Location</th>
                     <th className="px-5 py-3">Serial Number</th>
@@ -172,7 +172,7 @@ export function BiometricPage() {
           ) : (
             <div className="overflow-x-auto">
               <table className="min-w-full text-sm">
-                <thead className="bg-slate-50 border-b border-slate-200 text-left text-xs uppercase text-slate-500">
+                <thead className="table-head">
                   <tr>
                     <th className="px-5 py-3">Device SN</th>
                     <th className="px-5 py-3">Device User ID</th>
@@ -208,7 +208,7 @@ export function BiometricPage() {
           {logs.length === 0 ? <EmptyState icon={Fingerprint} title="No raw attendance logs captured" /> : (
             <div className="overflow-x-auto">
               <table className="min-w-full text-xs">
-                <thead className="bg-slate-50 border-b border-slate-200 text-left uppercase text-slate-500">
+                <thead className="table-head">
                   <tr>
                     <th className="px-4 py-3">SN</th>
                     <th className="px-4 py-3">UID</th>

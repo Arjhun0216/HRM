@@ -44,7 +44,7 @@ public class AdmsPayloadParser {
     }
 
     public ParsedLine parseLine(String table, String rawLine) {
-        String trimmed = rawLine == null ? "" : rawLine.trim();
+        String trimmed = rawLine == null ? "" : rawLine.replace("\uFEFF", "").trim();
         if (trimmed.isEmpty()) {
             return new ParsedLine(RecordKind.UNKNOWN, null, null, null, null, null, null, "EMPTY", "");
         }
@@ -150,10 +150,10 @@ public class AdmsPayloadParser {
             }
         }
 
-        if ("USER".equals(prefix) || "USERINFO".equals(prefix)
-                || "USER".equals(upperTable) || "USERINFO".equals(upperTable)) {
-            String pin = firstNonBlank(fields, "pin", "userid");
-            String name = firstNonBlank(fields, "name");
+        if ("USER".equals(prefix) || "USERINFO".equals(prefix) || "USERDATA".equals(prefix)
+                || "USER".equals(upperTable) || "USERINFO".equals(upperTable) || "USERDATA".equals(upperTable)) {
+            String pin = firstNonBlank(fields, "pin", "userid", "id");
+            String name = firstNonBlank(fields, "name", "username");
             if (pin != null) {
                 return new ParsedLine(
                         RecordKind.DEVICE_USER,

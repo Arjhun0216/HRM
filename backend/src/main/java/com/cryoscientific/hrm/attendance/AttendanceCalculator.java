@@ -39,6 +39,15 @@ public class AttendanceCalculator {
                                       Shift shift,
                                       boolean onApprovedLeave,
                                       ZoneId zoneId) {
+        return calculate(date, punchTimestamps, shift, onApprovedLeave, zoneId, false);
+    }
+
+    public DailyComputation calculate(LocalDate date,
+                                      List<Instant> punchTimestamps,
+                                      Shift shift,
+                                      boolean onApprovedLeave,
+                                      ZoneId zoneId,
+                                      boolean dayInProgress) {
         if (onApprovedLeave) {
             return new DailyComputation(null, null, List.of(), 0, 0, 0, 0, 0, AttendanceDaily.Status.ON_LEAVE);
         }
@@ -64,7 +73,12 @@ public class AttendanceCalculator {
 
         if (sorted.size() == 1) {
             long late = computeLateMinutes(date, first, shift, zoneId);
-            return new DailyComputation(first, null, List.of(), 0, 0, late, 0, 1, AttendanceDaily.Status.MISSING_PUNCH);
+            // If the workday is still in progress (today), first fingerprint/face check-in marks the employee PRESENT.
+            // Only flag MISSING_PUNCH after the day has ended without a logout punch.
+            AttendanceDaily.Status singlePunchStatus = dayInProgress
+                    ? AttendanceDaily.Status.PRESENT
+                    : AttendanceDaily.Status.MISSING_PUNCH;
+            return new DailyComputation(first, null, List.of(), 0, 0, late, 0, 1, singlePunchStatus);
         }
 
         Instant last = sorted.getLast();
