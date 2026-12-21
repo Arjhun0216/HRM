@@ -21,6 +21,8 @@ public class AttendanceCalculator {
 
     public static final LocalTime DAY_WINDOW_START = LocalTime.of(6, 0, 0);
     public static final LocalTime DAY_WINDOW_END = LocalTime.of(23, 59, 59);
+    public static final LocalTime DEFAULT_SHIFT_START = LocalTime.of(9, 30, 0);
+    public static final LocalTime DEFAULT_SHIFT_END = LocalTime.of(18, 0, 0);
 
     public record DailyComputation(
             Instant firstCheckIn,
@@ -129,25 +131,25 @@ public class AttendanceCalculator {
     }
 
     private long computeLateMinutes(LocalDate date, Instant firstCheckIn, Shift shift, ZoneId zoneId) {
-        if (shift == null || shift.getStartTime() == null) {
-            return 0;
-        }
-        LocalTime shiftStart = LocalTime.parse(shift.getStartTime());
-        Instant graceDeadline = ZonedDateTime.of(date, shiftStart, zoneId)
-                .plusMinutes(shift.getGracePeriodMinutes())
-                .toInstant();
+        LocalTime shiftStart = (shift != null && shift.getStartTime() != null)
+                ? LocalTime.parse(shift.getStartTime())
+                : DEFAULT_SHIFT_START;
+        int grace = (shift != null) ? shift.getGracePeriodMinutes() : 0;
+        Instant expectedStart = ZonedDateTime.of(date, shiftStart, zoneId).toInstant();
+        Instant graceDeadline = ZonedDateTime.of(date, shiftStart, zoneId).plusMinutes(grace).toInstant();
         if (firstCheckIn.isAfter(graceDeadline)) {
-            return Duration.between(ZonedDateTime.of(date, shiftStart, zoneId).toInstant(), firstCheckIn).toMinutes();
+            return Duration.between(expectedStart, firstCheckIn).toMinutes();
         }
         return 0;
     }
 
     private long computeEarlyDepartureMinutes(LocalDate date, Instant lastCheckOut, Shift shift, ZoneId zoneId) {
-        if (shift == null || shift.getEndTime() == null || shift.getStartTime() == null) {
-            return 0;
-        }
-        LocalTime shiftStart = LocalTime.parse(shift.getStartTime());
-        LocalTime shiftEnd = LocalTime.parse(shift.getEndTime());
+        LocalTime shiftStart = (shift != null && shift.getStartTime() != null)
+                ? LocalTime.parse(shift.getStartTime())
+                : DEFAULT_SHIFT_START;
+        LocalTime shiftEnd = (shift != null && shift.getEndTime() != null)
+                ? LocalTime.parse(shift.getEndTime())
+                : DEFAULT_SHIFT_END;
         LocalDate endDate = shiftEnd.isBefore(shiftStart) ? date.plusDays(1) : date;
         Instant expectedEnd = ZonedDateTime.of(endDate, shiftEnd, zoneId).toInstant();
         if (lastCheckOut.isBefore(expectedEnd)) {

@@ -28,6 +28,7 @@ public class TerminalKeepAliveScheduler {
     private final DeviceRepository deviceRepository;
     private final AdmsCommandQueue commandQueue;
     private final MachineLogRepository machineLogRepository;
+    private final IclockController iclockController;
 
     @Value("${app.keepalive.url:${RENDER_EXTERNAL_URL:}}")
     private String keepAliveBaseUrl;
@@ -35,6 +36,11 @@ public class TerminalKeepAliveScheduler {
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
             .build();
+
+    @Scheduled(fixedRate = 5_000L)
+    public void finalizeUserSyncSessions() {
+        iclockController.finalizeCompletedSyncSessions();
+    }
 
     @Scheduled(initialDelay = 60_000L, fixedRate = 300_000L)
     public void runFiveMinuteHandshake() {

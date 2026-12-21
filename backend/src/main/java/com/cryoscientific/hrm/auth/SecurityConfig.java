@@ -87,7 +87,8 @@ public class SecurityConfig {
                                 "/api/employees/**",
                                 "/api/attendance/daily",
                                 "/api/leaves",
-                                "/api/dashboard/hr/**"
+                                "/api/dashboard/hr/**",
+                                "/api/reports/**"
                         ).hasAnyRole("HR_ADMIN", "DEPARTMENT_HEAD")
 
                         // Leave approvals allowed for Manager & Department Head (controller scopes to department)

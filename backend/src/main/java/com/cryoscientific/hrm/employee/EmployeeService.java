@@ -72,8 +72,8 @@ public class EmployeeService {
                 .profilePhotoUrl(request.profilePhotoUrl())
                 .departmentId((request.departmentId() == null || request.departmentId().isBlank()) ? null : request.departmentId())
                 .designation((request.designation() == null || request.designation().isBlank()) ? "Staff" : request.designation().trim())
-                .joiningDate(request.joiningDate())
-                .employmentType(request.employmentType())
+                .joiningDate(request.joiningDate() != null ? request.joiningDate() : java.time.LocalDate.now())
+                .employmentType(request.employmentType() != null ? request.employmentType() : EmploymentType.FULL_TIME)
                 .reportingManagerId(request.reportingManagerId())
                 .employmentStatus(request.employmentStatus() != null
                         ? request.employmentStatus()
@@ -168,9 +168,15 @@ public class EmployeeService {
         if (request.designation() != null && !request.designation().isBlank()) {
             existing.setDesignation(request.designation().trim());
         }
-        existing.setJoiningDate(request.joiningDate());
-        existing.setEmploymentType(request.employmentType());
-        existing.setReportingManagerId(request.reportingManagerId());
+        if (request.joiningDate() != null) {
+            existing.setJoiningDate(request.joiningDate());
+        }
+        if (request.employmentType() != null) {
+            existing.setEmploymentType(request.employmentType());
+        }
+        if (request.reportingManagerId() != null) {
+            existing.setReportingManagerId(request.reportingManagerId());
+        }
         if (request.employmentStatus() != null) {
             existing.setEmploymentStatus(request.employmentStatus());
         }

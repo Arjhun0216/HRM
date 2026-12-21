@@ -119,6 +119,16 @@ class AttendanceCalculatorTest {
     }
 
     @Test
+    void calculatesLateFromDefault930AmAndEarlyFrom6PmWhenNoShiftAssigned() {
+        LocalDate monday = LocalDate.of(2026, 12, 14);
+        var res = calculator.calculate(monday, List.of(atIst(monday, 9, 50), atIst(monday, 17, 30)), null, false, IST);
+
+        assertThat(res.lateMinutes()).isEqualTo(20);
+        assertThat(res.earlyDepartureMinutes()).isEqualTo(30);
+        assertThat(res.totalWorkMinutes()).isEqualTo(460);
+    }
+
+    @Test
     void returnsOnLeaveWhenApprovedLeaveExists() {
         LocalDate monday = LocalDate.of(2026, 12, 14);
         var res = calculator.calculate(monday, List.of(), generalShift(), true, IST);

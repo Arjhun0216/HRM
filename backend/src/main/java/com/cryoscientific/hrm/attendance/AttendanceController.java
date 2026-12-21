@@ -50,7 +50,18 @@ public class AttendanceController {
     public List<AttendanceDaily> dailyForOrg(@RequestParam(required = false) LocalDate date,
                                              @AuthenticationPrincipal UserPrincipal actor) {
         LocalDate target = date != null ? date : LocalDate.now(attendanceService.getOrgZone());
+        boolean isToday = target.equals(LocalDate.now(attendanceService.getOrgZone()));
+        Instant now = Instant.now();
         List<AttendanceDaily> all = attendanceDailyRepository.findByDate(target);
+        // Compute live net hours for employees currently logged in today (no logout punch yet)
+        if (isToday) {
+            for (AttendanceDaily rec : all) {
+                if (rec.getFirstCheckIn() != null && rec.getLastCheckOut() == null && rec.getTotalWorkMinutes() <= 0) {
+                    long live = java.time.Duration.between(rec.getFirstCheckIn(), now).toMinutes() - rec.getTotalBreakMinutes();
+                    rec.setTotalWorkMinutes(Math.max(0, live));
+                }
+            }
+        }
         Optional<Set<String>> scoped = departmentService.resolveScopedDepartmentIds(actor);
         if (scoped.isEmpty()) {
             return all;

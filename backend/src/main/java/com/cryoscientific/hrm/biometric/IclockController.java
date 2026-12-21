@@ -7,6 +7,7 @@ import com.cryoscientific.hrm.auth.User;
 import com.cryoscientific.hrm.auth.UserRepository;
 import com.cryoscientific.hrm.employee.Employee;
 import com.cryoscientific.hrm.employee.EmployeeRepository;
+import com.cryoscientific.hrm.employee.EmployeeService;
 import com.cryoscientific.hrm.employee.EmploymentStatus;
 import com.cryoscientific.hrm.employee.EmploymentType;
 import jakarta.servlet.http.HttpServletRequest;
@@ -52,6 +53,7 @@ public class IclockController {
     private final AttendanceLogRepository attendanceLogRepository;
     private final MachineLogRepository machineLogRepository;
     private final EmployeeRepository employeeRepository;
+    private final EmployeeService employeeService;
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuditService auditService;
@@ -70,6 +72,21 @@ public class IclockController {
 
     // Throttles automatic USERINFO sync queries per device serial number
     private final java.util.concurrent.ConcurrentHashMap<String, Instant> lastAutoUserSync = new java.util.concurrent.ConcurrentHashMap<>();
+
+    // Tracks active explicit USERINFO sync sessions so users removed on the physical terminal get pruned cleanly
+    private static final class SyncSession {
+        final java.util.Set<String> seenPins = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        volatile Instant startedAt;
+        volatile Instant lastUserReceivedAt;
+        volatile boolean pruneDone = false;
+        SyncSession(Instant now) { this.startedAt = now; this.lastUserReceivedAt = now; }
+    }
+    private final java.util.concurrent.ConcurrentHashMap<String, SyncSession> activeSyncSessions = new java.util.concurrent.ConcurrentHashMap<>();
+
+    public void beginUserSyncSession(String serialNumber) {
+        if (serialNumber == null || serialNumber.isBlank()) return;
+        activeSyncSessions.put(serialNumber.trim(), new SyncSession(Instant.now()));
+    }
 
     private static final java.time.format.DateTimeFormatter DEVICE_TIME_FMT =
             java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
@@ -239,6 +256,11 @@ public class IclockController {
 
                 if (parsed.kind() == AdmsPayloadParser.RecordKind.DEVICE_USER) {
                     UpsertResult upserted = upsertDeviceUser(effectiveSn, parsed.deviceUserId(), parsed.deviceUserName(), now);
+                    SyncSession session = activeSyncSessions.get(effectiveSn);
+                    if (session != null && !session.pruneDone) {
+                        session.seenPins.add(parsed.deviceUserId().trim());
+                        session.lastUserReceivedAt = now;
+                    }
                     String display = (parsed.deviceUserName() != null && !parsed.deviceUserName().isBlank())
                             ? parsed.deviceUserName() + " (Machine ID: " + parsed.deviceUserId() + ")"
                             : "Machine ID: " + parsed.deviceUserId();
@@ -768,6 +790,58 @@ public class IclockController {
         } catch (Exception ex) {
             log.warn("Failed to persist machine log: {}", ex.getMessage());
         }
+    }
+
+    /**
+     * Safely prunes machine users (and linked non-admin employees) that were NOT returned
+     * during the most recent explicit USERINFO sync once an 8-second quiet window passes.
+     */
+    public void finalizeCompletedSyncSessions() {
+        Instant now = Instant.now();
+        activeSyncSessions.forEach((sn, session) -> {
+            if (session.pruneDone || session.seenPins.isEmpty()) {
+                return;
+            }
+            if (java.time.Duration.between(session.lastUserReceivedAt, now).getSeconds() < 8) {
+                return;
+            }
+            session.pruneDone = true;
+            try {
+                java.util.List<DeviceUser> allForDevice = deviceUserRepository.findAll().stream()
+                        .filter(du -> sn.equals(du.getDeviceSerialNumber()))
+                        .toList();
+                int removedUsers = 0;
+                int removedEmployees = 0;
+                for (DeviceUser du : allForDevice) {
+                    if (!session.seenPins.contains(du.getDeviceUserId().trim())) {
+                        String linkedEmpId = du.getInternalEmployeeId();
+                        if (du.getLinkStatus() == DeviceUser.LinkStatus.LINKED && linkedEmpId != null && !linkedEmpId.isBlank()) {
+                            boolean isAdmin = userRepository.findByEmployeeId(linkedEmpId)
+                                    .map(u -> u.getRole() == Role.HR_ADMIN)
+                                    .orElse(false);
+                            if (!isAdmin) {
+                                employeeRepository.findByEmployeeId(linkedEmpId).ifPresent(emp -> {
+                                    employeeService.delete(emp.getId(), null);
+                                });
+                                removedEmployees++;
+                            }
+                        }
+                        if (deviceUserRepository.existsById(du.getId())) {
+                            deviceUserRepository.deleteById(du.getId());
+                        }
+                        removedUsers++;
+                        log.info("[ADMS-PRUNE] Removed deleted terminal user PIN={} (SN={})", du.getDeviceUserId(), sn);
+                    }
+                }
+                if (removedUsers > 0) {
+                    recordMachineLog(sn, "USER_SYNCED", "SYNC_PRUNE", "SYSTEM",
+                            "Removed " + removedUsers + " deleted machine user(s) (" + removedEmployees + " linked employee(s) removed)",
+                            null, null);
+                }
+            } catch (Exception ex) {
+                log.error("[ADMS-PRUNE] Failed pruning users for SN={}: {}", sn, ex.getMessage(), ex);
+            }
+        });
     }
 
     private void maybeQueueAutoUserSync(String sn, Instant now, long cooldownSeconds) {

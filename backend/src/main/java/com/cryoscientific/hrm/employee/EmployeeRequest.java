@@ -30,10 +30,10 @@ public record EmployeeRequest(
 
         String designation,
 
-        @NotNull(message = "Joining date is required.")
+        // Optional — defaults to today if omitted in simplified Add Employee form
         LocalDate joiningDate,
 
-        @NotNull(message = "Employment type is required.")
+        // Optional — defaults to FULL_TIME if omitted
         EmploymentType employmentType,
 
         String reportingManagerId,

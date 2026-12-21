@@ -1,10 +1,17 @@
 package com.cryoscientific.hrm.biometric;
 
+import com.cryoscientific.hrm.attendance.AttendanceDailyRepository;
 import com.cryoscientific.hrm.attendance.AttendanceService;
 import com.cryoscientific.hrm.audit.AuditService;
+import com.cryoscientific.hrm.auth.Role;
 import com.cryoscientific.hrm.auth.UserPrincipal;
+import com.cryoscientific.hrm.auth.UserRepository;
 import com.cryoscientific.hrm.common.ApiException;
+import com.cryoscientific.hrm.department.Department;
+import com.cryoscientific.hrm.department.DepartmentRepository;
 import com.cryoscientific.hrm.employee.EmployeeRepository;
+import com.cryoscientific.hrm.leave.LeaveBalanceRepository;
+import com.cryoscientific.hrm.leave.LeaveRequestRepository;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
@@ -30,9 +37,15 @@ public class DeviceAdminController {
     private final DeviceRepository deviceRepository;
     private final DeviceUserRepository deviceUserRepository;
     private final AttendanceLogRepository attendanceLogRepository;
+    private final AttendanceDailyRepository attendanceDailyRepository;
     private final MachineLogRepository machineLogRepository;
     private final EmployeeRepository employeeRepository;
+    private final DepartmentRepository departmentRepository;
+    private final UserRepository userRepository;
+    private final LeaveRequestRepository leaveRequestRepository;
+    private final LeaveBalanceRepository leaveBalanceRepository;
     private final AttendanceService attendanceService;
+    private final IclockController iclockController;
     private final AdmsCommandQueue commandQueue;
     private final AuditService auditService;
 
@@ -161,6 +174,8 @@ public class DeviceAdminController {
         }
 
         for (Device dev : targets) {
+            iclockController.beginUserSyncSession(dev.getSerialNumber());
+            commandQueue.enqueue(dev.getSerialNumber(), "INFO");
             commandQueue.enqueue(dev.getSerialNumber(), "DATA QUERY USERINFO");
             commandQueue.enqueue(dev.getSerialNumber(), "CHECK");
         }
@@ -190,6 +205,7 @@ public class DeviceAdminController {
         }
 
         for (Device dev : targets) {
+            iclockController.beginUserSyncSession(dev.getSerialNumber());
             commandQueue.enqueue(dev.getSerialNumber(), "INFO");
             commandQueue.enqueue(dev.getSerialNumber(), "CHECK");
             commandQueue.enqueue(dev.getSerialNumber(), "DATA QUERY USERINFO");
@@ -297,5 +313,91 @@ public class DeviceAdminController {
                                 + (prevEmpId != null ? " from " + prevEmpId : ""),
                         "deviceUserId", deviceUser.getDeviceUserId()));
         return saved;
+    }
+
+    @DeleteMapping("/device-users/{id}")
+    public ResponseEntity<Void> deleteDeviceUser(@PathVariable String id,
+                                                 @AuthenticationPrincipal UserPrincipal actor) {
+        DeviceUser deviceUser = deviceUserRepository.findById(id)
+                .orElseThrow(() -> ApiException.notFound("Device user not found: " + id));
+        deviceUserRepository.delete(deviceUser);
+        auditService.record(actor, "DEVICE_USER_DELETED", "device_users", id,
+                Map.of("summary", "Removed Machine ID " + deviceUser.getDeviceUserId()
+                                + (deviceUser.getDeviceUserName() != null ? " (" + deviceUser.getDeviceUserName() + ")" : "")
+                                + " from website list",
+                        "deviceUserId", deviceUser.getDeviceUserId()));
+        return ResponseEntity.noContent().build();
+    }
+
+    public record ResetTestDataRequest(String confirm) {}
+
+    /**
+     * Safely clears all users/employees/machine-users/attendance/logs for a fresh test run.
+     * Preserves HR_ADMIN accounts, registered devices, and departments (clearing only headEmployeeId).
+     */
+    @PostMapping("/reset-test-data")
+    public Map<String, Object> resetTestData(@RequestBody ResetTestDataRequest request,
+                                             @AuthenticationPrincipal UserPrincipal actor) {
+        if (request == null || !"RESET".equals(request.confirm())) {
+            throw ApiException.badRequest("Type RESET to confirm clearing test data.");
+        }
+
+        long deletedDeviceUsers = deviceUserRepository.count();
+        long deletedEmployees = employeeRepository.count();
+        long deletedAttLogs = attendanceLogRepository.count();
+        long deletedAttDaily = attendanceDailyRepository.count();
+        long deletedMachineLogs = machineLogRepository.count();
+
+        deviceUserRepository.deleteAll();
+        employeeRepository.deleteAll();
+        attendanceLogRepository.deleteAll();
+        attendanceDailyRepository.deleteAll();
+        machineLogRepository.deleteAll();
+        leaveRequestRepository.deleteAll();
+        leaveBalanceRepository.deleteAll();
+
+        long deletedUsers = 0;
+        for (var u : userRepository.findAll()) {
+            if (u.getRole() != Role.HR_ADMIN) {
+                userRepository.delete(u);
+                deletedUsers++;
+            }
+        }
+
+        for (Department d : departmentRepository.findAll()) {
+            if (d.getHeadEmployeeId() != null) {
+                d.setHeadEmployeeId(null);
+                d.setUpdatedAt(Instant.now());
+                departmentRepository.save(d);
+            }
+        }
+
+        for (Device dev : deviceRepository.findAll()) {
+            dev.setAttLogStamp("0");
+            dev.setOperLogStamp("0");
+            dev.setUpdatedAt(Instant.now());
+            deviceRepository.save(dev);
+            if (dev.isActive()) {
+                commandQueue.enqueue(dev.getSerialNumber(), "INFO");
+                commandQueue.enqueue(dev.getSerialNumber(), "CHECK");
+                commandQueue.enqueue(dev.getSerialNumber(), "DATA QUERY USERINFO");
+            }
+        }
+
+        auditService.record(actor, "SYSTEM_DATA_RESET", "system", "FRESH_TEST",
+                Map.of("summary", "Cleared all users/employees/logs for fresh testing (kept HR_ADMIN, devices, departments)",
+                        "employeesRemoved", deletedEmployees,
+                        "deviceUsersRemoved", deletedDeviceUsers,
+                        "nonAdminUsersRemoved", deletedUsers));
+
+        return Map.of(
+                "message", "All employees, non-admin accounts, machine users, and attendance/machine logs cleared. Fresh sync requested from active terminal(s).",
+                "deletedEmployees", deletedEmployees,
+                "deletedNonAdminUsers", deletedUsers,
+                "deletedDeviceUsers", deletedDeviceUsers,
+                "deletedAttendanceLogs", deletedAttLogs,
+                "deletedAttendanceDaily", deletedAttDaily,
+                "deletedMachineLogs", deletedMachineLogs
+        );
     }
 }
