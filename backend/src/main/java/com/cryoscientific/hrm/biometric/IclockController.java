@@ -133,7 +133,7 @@ public class IclockController {
                     Delay=10
                     TransTimes=00:00;23:59
                     TransInterval=1
-                    TransFlag=TransData AttLog OpLog EnrollUser ChgUser
+                    TransFlag=TransData AttLog\tOpLog\tEnrollUser\tChgUser
                     Realtime=1
                     Encrypt=None
                     PushProtVer=%s
@@ -430,14 +430,18 @@ public class IclockController {
             Optional<String> nextCmd = commandQueue.pollNext(sn);
             if (nextCmd.isPresent()) {
                 log.info("[ADMS] Sending command to SN={}: {}", sn, nextCmd.get());
-                String friendlyCmd = nextCmd.get().contains("DATA QUERY USERINFO")
-                        ? "Requested terminal to send all enrolled users"
-                        : nextCmd.get().contains(":INFO")
-                                ? "Sent 5-minute handshake / status refresh to terminal"
-                                : "Sent sync command to terminal";
+                String cmd = nextCmd.get();
+                log.info("[ADMS] Sending command to SN={}: {}", sn, cmd);
+                String friendlyCmd = cmd.contains("DATA QUERY USERINFO")
+                        ? "Requested enrolled users (" + cmd + ")"
+                        : cmd.contains(":INFO")
+                                ? "Sent status refresh handshake (" + cmd + ")"
+                                : cmd.contains(":CHECK")
+                                        ? "Sent data check command (" + cmd + ")"
+                                        : "Sent sync command (" + cmd + ")";
                 recordMachineLog(sn, "COMMAND_SENT", "GET /iclock/getrequest", sourceIp,
                         friendlyCmd, query, null);
-                return ResponseEntity.ok(nextCmd.get());
+                return ResponseEntity.ok(cmd + "\n");
             }
         }
 

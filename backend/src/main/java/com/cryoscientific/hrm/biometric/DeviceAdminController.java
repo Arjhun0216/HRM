@@ -93,6 +93,59 @@ public class DeviceAdminController {
     }
 
     /**
+     * Quick live diagnostic snapshot for checking whether the terminal is actively polling Render,
+     * how many commands are waiting in queue, and the last 10 machine events.
+     */
+    @GetMapping("/diagnostics")
+    public Map<String, Object> diagnostics() {
+        Instant now = Instant.now();
+        List<Map<String, Object>> deviceStats = deviceRepository.findAll().stream().map(d -> {
+            long secondsSinceHeartbeat = d.getLastHeartbeatAt() == null
+                    ? -1
+                    : java.time.Duration.between(d.getLastHeartbeatAt(), now).getSeconds();
+            Map<String, Object> m = new java.util.LinkedHashMap<>();
+            m.put("serialNumber", d.getSerialNumber());
+            m.put("deviceName", d.getDeviceName());
+            m.put("active", d.isActive());
+            m.put("online", secondsSinceHeartbeat >= 0 && secondsSinceHeartbeat < 300);
+            m.put("lastHeartbeatAt", d.getLastHeartbeatAt());
+            m.put("secondsSinceHeartbeat", secondsSinceHeartbeat);
+            m.put("pendingCommands", commandQueue.pendingCount(d.getSerialNumber()));
+            m.put("attLogStamp", d.getAttLogStamp());
+            m.put("operLogStamp", d.getOperLogStamp());
+            m.put("reportedUserCount", d.getReportedUserCount());
+            m.put("reportedTransactionCount", d.getReportedTransactionCount());
+            return m;
+        }).toList();
+
+        return Map.of(
+                "serverTime", now,
+                "devices", deviceStats,
+                "syncedDeviceUsers", deviceUserRepository.count(),
+                "recentMachineLogs", machineLogRepository.findTop200ByOrderByCreatedAtDesc().stream().limit(10).toList()
+        );
+    }
+
+    /**
+     * Resets attLogStamp / operLogStamp to "0" so the terminal re-uploads logs/users on next handshake.
+     */
+    @PostMapping("/devices/{id}/reset-stamps")
+    public Device resetStamps(@PathVariable String id, @AuthenticationPrincipal UserPrincipal actor) {
+        Device device = deviceRepository.findById(id)
+                .orElseThrow(() -> ApiException.notFound("Device not found: " + id));
+        device.setAttLogStamp("0");
+        device.setOperLogStamp("0");
+        device.setUpdatedAt(Instant.now());
+        Device saved = deviceRepository.save(device);
+        commandQueue.enqueue(device.getSerialNumber(), "INFO");
+        commandQueue.enqueue(device.getSerialNumber(), "CHECK");
+        commandQueue.enqueue(device.getSerialNumber(), "DATA QUERY USERINFO");
+        auditService.record(actor, "DEVICE_SYNC_REQUESTED", "devices", saved.getId(),
+                Map.of("summary", "Reset ADMS stamps to 0 and requested full re-sync for " + device.getSerialNumber()));
+        return saved;
+    }
+
+    /**
      * Queues a standard ADMS command asking all active terminals (or one specific SN)
      * to push their enrolled USERINFO list on the next GET /iclock/getrequest poll.
      */
