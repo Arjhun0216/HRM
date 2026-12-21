@@ -42,6 +42,11 @@ public record EmployeeRequest(
 
         EmergencyContact emergencyContact,
 
-        Address address
+        Address address,
+
+        BankDetails bankDetails,
+
+        // Optional DeviceUser.id to link an available (unlinked) biometric machine ID when creating/updating
+        String machineUserRecordId
 ) {
 }

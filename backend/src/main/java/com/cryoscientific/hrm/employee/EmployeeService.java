@@ -1,10 +1,13 @@
 package com.cryoscientific.hrm.employee;
 
+import com.cryoscientific.hrm.attendance.AttendanceService;
 import com.cryoscientific.hrm.audit.AuditService;
 import com.cryoscientific.hrm.auth.Role;
 import com.cryoscientific.hrm.auth.User;
 import com.cryoscientific.hrm.auth.UserPrincipal;
 import com.cryoscientific.hrm.auth.UserRepository;
+import com.cryoscientific.hrm.biometric.AttendanceLog;
+import com.cryoscientific.hrm.biometric.AttendanceLogRepository;
 import com.cryoscientific.hrm.biometric.DeviceUser;
 import com.cryoscientific.hrm.biometric.DeviceUserRepository;
 import com.cryoscientific.hrm.common.ApiException;
@@ -31,6 +34,8 @@ public class EmployeeService {
     private final DepartmentService departmentService;
     private final DepartmentRepository departmentRepository;
     private final DeviceUserRepository deviceUserRepository;
+    private final AttendanceLogRepository attendanceLogRepository;
+    private final AttendanceService attendanceService;
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuditService auditService;
@@ -75,11 +80,17 @@ public class EmployeeService {
                         : EmploymentStatus.ACTIVE)
                 .emergencyContact(request.emergencyContact())
                 .address(request.address())
+                .bankDetails(normalizeBankDetails(request.bankDetails()))
                 .createdAt(now)
                 .updatedAt(now)
                 .build();
 
         Employee saved = employeeRepository.save(employee);
+
+        // Link selected available (unlinked) machine ID if provided and reconcile historical punches
+        if (request.machineUserRecordId() != null && !request.machineUserRecordId().isBlank()) {
+            linkMachineUser(request.machineUserRecordId().trim(), saved.getEmployeeId(), actor, now);
+        }
 
         // Auto-provision linked EMPLOYEE login account with username = full name (lowercased)
         if (!userRepository.existsByEmployeeId(employeeId) && !userRepository.existsByEmail(email)) {
@@ -165,9 +176,14 @@ public class EmployeeService {
         }
         existing.setEmergencyContact(request.emergencyContact());
         existing.setAddress(request.address());
+        existing.setBankDetails(normalizeBankDetails(request.bankDetails()));
         existing.setUpdatedAt(Instant.now());
 
-        return EmployeeResponse.from(employeeRepository.save(existing));
+        Employee saved = employeeRepository.save(existing);
+        if (request.machineUserRecordId() != null && !request.machineUserRecordId().isBlank()) {
+            linkMachineUser(request.machineUserRecordId().trim(), saved.getEmployeeId(), null, Instant.now());
+        }
+        return EmployeeResponse.from(saved);
     }
 
     public void delete(String id) {
@@ -225,5 +241,58 @@ public class EmployeeService {
     public Employee getOrThrow(String id) {
         return employeeRepository.findById(id)
                 .orElseThrow(() -> ApiException.notFound("Employee not found: " + id));
+    }
+
+    private BankDetails normalizeBankDetails(BankDetails raw) {
+        if (raw == null) {
+            return null;
+        }
+        String acc = raw.getAccountNumber() == null ? "" : raw.getAccountNumber().trim();
+        String bank = raw.getBankName() == null ? "" : raw.getBankName().trim();
+        String branch = raw.getBranchName() == null ? "" : raw.getBranchName().trim();
+        String ifsc = raw.getIfscCode() == null ? "" : raw.getIfscCode().trim().toUpperCase(Locale.ROOT);
+        if (acc.isEmpty() && bank.isEmpty() && branch.isEmpty() && ifsc.isEmpty()) {
+            return null;
+        }
+        return BankDetails.builder()
+                .accountNumber(acc)
+                .bankName(bank)
+                .branchName(branch)
+                .ifscCode(ifsc)
+                .build();
+    }
+
+    private void linkMachineUser(String deviceUserRecordId, String employeeId, UserPrincipal actor, Instant now) {
+        DeviceUser du = deviceUserRepository.findById(deviceUserRecordId)
+                .orElseThrow(() -> ApiException.notFound("Selected machine user not found: " + deviceUserRecordId));
+        if (du.getLinkStatus() == DeviceUser.LinkStatus.LINKED
+                && du.getInternalEmployeeId() != null
+                && !du.getInternalEmployeeId().equals(employeeId)) {
+            throw ApiException.conflict("Machine ID " + du.getDeviceUserId() + " is already linked to " + du.getInternalEmployeeId());
+        }
+        du.setInternalEmployeeId(employeeId);
+        du.setLinkStatus(DeviceUser.LinkStatus.LINKED);
+        du.setMappedBy(actor != null ? actor.email() : "HR_ADMIN");
+        du.setMappedAt(now);
+        du.setUpdatedAt(now);
+        deviceUserRepository.save(du);
+
+        int reconciled = 0;
+        for (AttendanceLog logEntry : attendanceLogRepository
+                .findByDeviceSerialNumberAndDeviceUserId(du.getDeviceSerialNumber(), du.getDeviceUserId())) {
+            if (logEntry.getInternalEmployeeId() == null || logEntry.getInternalEmployeeId().isBlank()) {
+                logEntry.setInternalEmployeeId(employeeId);
+                attendanceLogRepository.save(logEntry);
+                reconciled++;
+            }
+        }
+        if (reconciled > 0) {
+            attendanceService.processDateForEmployee(employeeId, java.time.LocalDate.now(attendanceService.getOrgZone()));
+        }
+        auditService.record(actor, "DEVICE_USER_MAPPED", "device_users", du.getId(),
+                Map.of("summary", "Linked Machine ID " + du.getDeviceUserId() + " to " + employeeId,
+                        "deviceUserId", du.getDeviceUserId(),
+                        "employeeId", employeeId,
+                        "reconciledLogs", reconciled));
     }
 }

@@ -64,6 +64,8 @@ public class Employee {
 
     private Address address;
 
+    private BankDetails bankDetails;
+
     // Assigned shift ID (wired up in a later step)
     private String shiftId;
 

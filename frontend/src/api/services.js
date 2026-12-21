@@ -43,6 +43,8 @@ export const biometricApi = {
     api.post('/biometric/handshake', null, { params: serialNumber ? { serialNumber } : {} }).then((r) => r.data),
   mapDeviceUser: (id, internalEmployeeId) =>
     api.post(`/biometric/device-users/${id}/map`, { internalEmployeeId }).then((r) => r.data),
+  unlinkDeviceUser: (id) =>
+    api.post(`/biometric/device-users/${id}/unlink`).then((r) => r.data),
   listRawLogs: () => api.get('/biometric/attendance-logs').then((r) => r.data),
   listMachineLogs: (params) => api.get('/biometric/machine-logs', { params }).then((r) => r.data),
 };

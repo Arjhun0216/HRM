@@ -1,5 +1,6 @@
 package com.cryoscientific.hrm.biometric;
 
+import com.cryoscientific.hrm.attendance.AttendanceService;
 import com.cryoscientific.hrm.audit.AuditService;
 import com.cryoscientific.hrm.auth.UserPrincipal;
 import com.cryoscientific.hrm.common.ApiException;
@@ -31,6 +32,7 @@ public class DeviceAdminController {
     private final AttendanceLogRepository attendanceLogRepository;
     private final MachineLogRepository machineLogRepository;
     private final EmployeeRepository employeeRepository;
+    private final AttendanceService attendanceService;
     private final AdmsCommandQueue commandQueue;
     private final AuditService auditService;
 
@@ -214,9 +216,33 @@ public class DeviceAdminController {
             }
         }
 
+        if (reconciled > 0) {
+            attendanceService.processDateForEmployee(employeeId,
+                    java.time.LocalDate.now(attendanceService.getOrgZone()));
+        }
+
         auditService.record(actor, "DEVICE_USER_MAPPED", "device_users", saved.getId(),
                 Map.of("deviceUserId", deviceUser.getDeviceUserId(), "employeeId", employeeId, "reconciledLogs", reconciled));
 
         return Map.of("deviceUser", saved, "reconciledLogs", reconciled);
+    }
+
+    @PostMapping("/device-users/{id}/unlink")
+    public DeviceUser unlinkDeviceUser(@PathVariable String id,
+                                       @AuthenticationPrincipal UserPrincipal actor) {
+        DeviceUser deviceUser = deviceUserRepository.findById(id)
+                .orElseThrow(() -> ApiException.notFound("Device user not found: " + id));
+        String prevEmpId = deviceUser.getInternalEmployeeId();
+        deviceUser.setInternalEmployeeId(null);
+        deviceUser.setLinkStatus(DeviceUser.LinkStatus.UNLINKED);
+        deviceUser.setMappedBy(null);
+        deviceUser.setMappedAt(null);
+        deviceUser.setUpdatedAt(Instant.now());
+        DeviceUser saved = deviceUserRepository.save(deviceUser);
+        auditService.record(actor, "DEVICE_USER_UNLINKED", "device_users", saved.getId(),
+                Map.of("summary", "Unlinked Machine ID " + deviceUser.getDeviceUserId()
+                                + (prevEmpId != null ? " from " + prevEmpId : ""),
+                        "deviceUserId", deviceUser.getDeviceUserId()));
+        return saved;
     }
 }

@@ -47,18 +47,25 @@ export function EmployeeProfilePage() {
         <Field label="Reporting Manager" value={profile.reportingManagerId} />
       </div>
 
-      <div className="grid sm:grid-cols-2 gap-6">
+      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
         <div className="card p-6 space-y-3">
-          <h2 className="text-sm font-semibold text-slate-900">Emergency Contact</h2>
+          <h2 className="text-sm font-semibold text-cryo-950">Emergency Contact</h2>
           <Field label="Name" value={profile.emergencyContact?.name} />
           <Field label="Relationship" value={profile.emergencyContact?.relationship} />
           <Field label="Phone" value={profile.emergencyContact?.phone} />
         </div>
         <div className="card p-6 space-y-3">
-          <h2 className="text-sm font-semibold text-slate-900">Address</h2>
+          <h2 className="text-sm font-semibold text-cryo-950">Address</h2>
           <Field label="Street" value={profile.address?.street} />
           <Field label="City / State" value={[profile.address?.city, profile.address?.state].filter(Boolean).join(', ')} />
           <Field label="Postal Code / Country" value={[profile.address?.postalCode, profile.address?.country].filter(Boolean).join(', ')} />
+        </div>
+        <div className="card p-6 space-y-3">
+          <h2 className="text-sm font-semibold text-cryo-950">Bank Details</h2>
+          <Field label="Account Number" value={profile.bankDetails?.accountNumber} />
+          <Field label="Bank Name" value={profile.bankDetails?.bankName} />
+          <Field label="Branch Name" value={profile.bankDetails?.branchName} />
+          <Field label="IFSC Code" value={profile.bankDetails?.ifscCode} />
         </div>
       </div>
     </div>

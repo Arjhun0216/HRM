@@ -18,6 +18,7 @@ public record EmployeeResponse(
         EmploymentStatus employmentStatus,
         EmergencyContact emergencyContact,
         Address address,
+        BankDetails bankDetails,
         String shiftId,
         Instant createdAt,
         Instant updatedAt
@@ -38,6 +39,7 @@ public record EmployeeResponse(
                 emp.getEmploymentStatus(),
                 emp.getEmergencyContact(),
                 emp.getAddress(),
+                emp.getBankDetails(),
                 emp.getShiftId(),
                 emp.getCreatedAt(),
                 emp.getUpdatedAt()

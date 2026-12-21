@@ -133,7 +133,7 @@ public class IclockController {
                     Delay=10
                     TransTimes=00:00;23:59
                     TransInterval=1
-                    TransFlag=TransData AttLog OpLog
+                    TransFlag=TransData AttLog OpLog EnrollUser ChgUser
                     Realtime=1
                     Encrypt=None
                     PushProtVer=%s
@@ -464,8 +464,11 @@ public class IclockController {
                     "Command ack rejected (unregistered/inactive device)", request.getQueryString(), null);
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body("ERROR: UNREGISTERED_DEVICE");
         }
+        String ackDetail = (rawBody != null && !rawBody.isBlank())
+                ? "Terminal command response: " + rawBody.replace("\r", "").replace("\n", " | ").trim()
+                : "Terminal confirmed command execution";
         recordMachineLog(sn, "COMMAND_ACK", request.getMethod() + " /iclock/devicecmd", sourceIp,
-                "Terminal confirmed command execution", request.getQueryString(), null);
+                ackDetail, request.getQueryString(), null);
         return ResponseEntity.ok("OK");
     }
 
@@ -528,30 +531,36 @@ public class IclockController {
             }
         }
 
-        // Heal stale links (e.g., linked employee was previously deleted) & auto-create missing employee records
-        boolean hasValidEmployee = du.getLinkStatus() == DeviceUser.LinkStatus.LINKED
-                && du.getInternalEmployeeId() != null
-                && !du.getInternalEmployeeId().isBlank()
-                && employeeRepository.existsByEmployeeId(du.getInternalEmployeeId());
-
-        if (!hasValidEmployee) {
-            du = ensureEmployeeFromDeviceUser(du, now);
-        } else if (deviceUserName != null && !deviceUserName.isBlank()) {
-            String realName = deviceUserName.trim();
-            employeeRepository.findByEmployeeId(du.getInternalEmployeeId()).ifPresent(emp -> {
-                if (emp.getFullName() != null && emp.getFullName().startsWith("Terminal User ")) {
-                    emp.setFullName(realName);
-                    emp.setUpdatedAt(now);
-                    employeeRepository.save(emp);
-                    userRepository.findByEmployeeId(emp.getEmployeeId()).ifPresent(acct -> {
-                        String candidate = realName.toLowerCase(Locale.ROOT);
-                        if (!userRepository.existsByUsername(candidate)) {
-                            acct.setUsername(candidate);
-                            userRepository.save(acct);
-                        }
-                    });
-                }
-            });
+        // Keep new machine users UNLINKED so they appear in the "Available Machine ID" picker when adding employees.
+        // Only heal stale LINKED records (e.g., pointing to a deleted employee) back to UNLINKED.
+        if (du.getLinkStatus() == DeviceUser.LinkStatus.LINKED) {
+            boolean employeeExists = du.getInternalEmployeeId() != null
+                    && !du.getInternalEmployeeId().isBlank()
+                    && employeeRepository.existsByEmployeeId(du.getInternalEmployeeId());
+            if (!employeeExists) {
+                du.setInternalEmployeeId(null);
+                du.setLinkStatus(DeviceUser.LinkStatus.UNLINKED);
+                du.setMappedBy(null);
+                du.setMappedAt(null);
+                du.setUpdatedAt(now);
+                du = deviceUserRepository.save(du);
+            } else if (deviceUserName != null && !deviceUserName.isBlank()) {
+                String realName = deviceUserName.trim();
+                employeeRepository.findByEmployeeId(du.getInternalEmployeeId()).ifPresent(emp -> {
+                    if (emp.getFullName() != null && emp.getFullName().startsWith("Terminal User ")) {
+                        emp.setFullName(realName);
+                        emp.setUpdatedAt(now);
+                        employeeRepository.save(emp);
+                        userRepository.findByEmployeeId(emp.getEmployeeId()).ifPresent(acct -> {
+                            String candidate = realName.toLowerCase(Locale.ROOT);
+                            if (!userRepository.existsByUsername(candidate)) {
+                                acct.setUsername(candidate);
+                                userRepository.save(acct);
+                            }
+                        });
+                    }
+                });
+            }
         }
 
         return new UpsertResult(du, created);

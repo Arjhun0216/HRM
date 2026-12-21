@@ -13,8 +13,10 @@ const EMPTY_EMP = {
   employeeId: '', fullName: '', email: '', phone: '', departmentId: '', designation: '',
   joiningDate: new Date().toISOString().slice(0, 10),
   employmentType: 'FULL_TIME', employmentStatus: 'ACTIVE', reportingManagerId: '',
+  machineUserRecordId: '',
   ecName: '', ecRel: '', ecPhone: '',
   street: '', city: '', state: '', postalCode: '', country: 'India',
+  bankAccountNumber: '', bankName: '', bankBranchName: '', bankIfscCode: '',
 };
 
 function initials(name, fallbackId) {
@@ -90,7 +92,10 @@ export function EmployeesPage() {
   function openCreate() {
     setEditingId(null);
     setImportDeviceUser(null);
-    setForm({ ...EMPTY_EMP, departmentId: departments[0]?.id || '' });
+    setForm({ ...EMPTY_EMP, departmentId: departments[0]?.id || '', machineUserRecordId: '' });
+    if (isManager) {
+      biometricApi.listDeviceUsers().then(setDeviceUsers).catch(() => {});
+    }
     setModalOpen(true);
   }
 
@@ -104,6 +109,7 @@ export function EmployeesPage() {
       employeeId: `CSS-${cleanPin}`,
       fullName: cleanName,
       departmentId: departments[0]?.id || '',
+      machineUserRecordId: du.id || '',
     });
     setModalOpen(true);
   }
@@ -116,22 +122,53 @@ export function EmployeesPage() {
       phone: e.phone || '', departmentId: e.departmentId || '', designation: e.designation || '',
       joiningDate: e.joiningDate || '', employmentType: e.employmentType || 'FULL_TIME',
       employmentStatus: e.employmentStatus || 'ACTIVE', reportingManagerId: e.reportingManagerId || '',
+      machineUserRecordId: '',
       ecName: e.emergencyContact?.name || '', ecRel: e.emergencyContact?.relationship || '', ecPhone: e.emergencyContact?.phone || '',
       street: e.address?.street || '', city: e.address?.city || '', state: e.address?.state || '',
       postalCode: e.address?.postalCode || '', country: e.address?.country || 'India',
+      bankAccountNumber: e.bankDetails?.accountNumber || '',
+      bankName: e.bankDetails?.bankName || '',
+      bankBranchName: e.bankDetails?.branchName || '',
+      bankIfscCode: e.bankDetails?.ifscCode || '',
     });
     setModalOpen(true);
   }
 
+  function handleSelectMachineId(recordId) {
+    const found = deviceUsers.find((u) => u.id === recordId);
+    setForm((prev) => {
+      if (!found) return { ...prev, machineUserRecordId: '' };
+      const cleanPin = String(found.deviceUserId || '').padStart(3, '0');
+      return {
+        ...prev,
+        machineUserRecordId: recordId,
+        employeeId: prev.employeeId || `CSS-${cleanPin}`,
+        fullName: prev.fullName || (found.deviceUserName || '').trim(),
+      };
+    });
+  }
+
   async function handleSubmit(ev) {
     ev.preventDefault();
+    const hasBank = form.bankAccountNumber || form.bankName || form.bankBranchName || form.bankIfscCode;
     const payload = {
       employeeId: form.employeeId, fullName: form.fullName, email: form.email, phone: form.phone,
       departmentId: form.departmentId, designation: form.designation, joiningDate: form.joiningDate,
       employmentType: form.employmentType, employmentStatus: form.employmentStatus,
       reportingManagerId: form.reportingManagerId || null,
+      machineUserRecordId: form.machineUserRecordId || null,
       emergencyContact: form.ecName ? { name: form.ecName, relationship: form.ecRel, phone: form.ecPhone } : null,
-      address: form.city ? { street: form.street, city: form.city, state: form.state, postalCode: form.postalCode, country: form.country } : null,
+      address: (form.street || form.city || form.state || form.postalCode)
+        ? { street: form.street, city: form.city, state: form.state, postalCode: form.postalCode, country: form.country }
+        : null,
+      bankDetails: hasBank
+        ? {
+            accountNumber: form.bankAccountNumber,
+            bankName: form.bankName,
+            branchName: form.bankBranchName,
+            ifscCode: form.bankIfscCode,
+          }
+        : null,
     };
     try {
       if (editingId) {
@@ -139,12 +176,12 @@ export function EmployeesPage() {
         showToast('Employee updated.', 'success');
       } else {
         const created = await employeeApi.create(payload);
-        if (importDeviceUser) {
-          const mapRes = await biometricApi.mapDeviceUser(importDeviceUser.id, created.employeeId);
-          showToast(`Employee ${created.employeeId} added, login created, and ${mapRes.reconciledLogs} punch(es) linked.`, 'success');
-        } else {
-          showToast(`Employee ${created.employeeId} added with default login account.`, 'success');
-        }
+        showToast(
+          form.machineUserRecordId
+            ? `Employee ${created.employeeId} created, linked to Machine ID, and past punches reconciled.`
+            : `Employee ${created.employeeId} added with default login account.`,
+          'success'
+        );
       }
       setModalOpen(false);
       setImportDeviceUser(null);
@@ -203,6 +240,17 @@ export function EmployeesPage() {
       const res = await biometricApi.mapDeviceUser(linkTarget.id, linkEmpId);
       showToast(`Linked to ${linkEmpId}. Reconciled ${res.reconciledLogs} log(s).`, 'success');
       setLinkTarget(null);
+      load();
+    } catch (err) {
+      showToast(getErrorMessage(err), 'error');
+    }
+  }
+
+  async function handleUnlink(du) {
+    if (!window.confirm(`Unlink Machine ID ${du.deviceUserId} from ${du.internalEmployeeId}? It will become available in the Add Employee dropdown.`)) return;
+    try {
+      await biometricApi.unlinkDeviceUser(du.id);
+      showToast(`Machine ID ${du.deviceUserId} unlinked and now available.`, 'success');
       load();
     } catch (err) {
       showToast(getErrorMessage(err), 'error');
@@ -443,17 +491,26 @@ export function EmployeesPage() {
                     </div>
 
                     {isLinked ? (
-                      <div className="flex items-center justify-between rounded-md bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-800">
-                        <span className="inline-flex items-center gap-1.5 font-semibold">
-                          <CheckCircle2 className="h-3.5 w-3.5" /> Linked to {du.internalEmployeeId}
+                      <div className="flex items-center justify-between gap-2 rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-800">
+                        <span className="inline-flex items-center gap-1.5 font-semibold truncate">
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" /> Linked to {du.internalEmployeeId}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => { setLinkTarget(du); setLinkEmpId(du.internalEmployeeId || ''); }}
-                          className="font-semibold underline hover:text-emerald-950"
-                        >
-                          Change
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => { setLinkTarget(du); setLinkEmpId(du.internalEmployeeId || ''); }}
+                            className="font-semibold underline hover:text-emerald-950"
+                          >
+                            Change
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleUnlink(du)}
+                            className="font-semibold text-rose-700 underline hover:text-rose-900"
+                          >
+                            Unlink
+                          </button>
+                        </div>
                       </div>
                     ) : (
                       <div className="flex gap-2">
@@ -489,6 +546,44 @@ export function EmployeesPage() {
             </div>
           )}
           <div className="grid sm:grid-cols-2 gap-4">
+            {isManager && !editingId && (
+              <div className="sm:col-span-2">
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-sm font-medium text-cryo-900">
+                    Available Machine ID <span className="text-xs text-slate-500 font-normal">(unlinked users on terminal)</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleSyncMachine}
+                    disabled={syncing}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 hover:underline"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${syncing ? 'animate-spin' : ''}`} />
+                    {syncing ? 'Syncing...' : 'Refresh from Machine'}
+                  </button>
+                </div>
+                <select
+                  className="input"
+                  value={form.machineUserRecordId}
+                  onChange={(e) => handleSelectMachineId(e.target.value)}
+                >
+                  <option value="">— Select unlinked Machine ID (optional) —</option>
+                  {deviceUsers
+                    .filter((u) => u.linkStatus !== 'LINKED')
+                    .sort((a, b) => Number(a.deviceUserId) - Number(b.deviceUserId))
+                    .map((u) => (
+                      <option key={u.id} value={u.id}>
+                        Machine ID #{u.deviceUserId} — {u.deviceUserName || 'Unnamed'} ({u.deviceSerialNumber})
+                      </option>
+                    ))}
+                </select>
+                {deviceUsers.filter((u) => u.linkStatus !== 'LINKED').length === 0 && (
+                  <p className="mt-1 text-xs text-amber-700">
+                    No unlinked Machine IDs right now. Click "Refresh from Machine" or unlink an existing user in the "Registered on Machine" tab.
+                  </p>
+                )}
+              </div>
+            )}
             <div><label className="block text-sm font-medium text-slate-700 mb-1">Employee ID</label>
               <input required className="input uppercase" placeholder="CSS-001" value={form.employeeId} onChange={(e) => setForm({ ...form, employeeId: e.target.value })} /></div>
             <div><label className="block text-sm font-medium text-slate-700 mb-1">Full Name</label>
@@ -518,6 +613,14 @@ export function EmployeesPage() {
               </select></div>
             <div><label className="block text-sm font-medium text-slate-700 mb-1">Reporting Manager ID</label>
               <input className="input" placeholder="Optional" value={form.reportingManagerId} onChange={(e) => setForm({ ...form, reportingManagerId: e.target.value })} /></div>
+          </div>
+
+          <p className="text-xs font-semibold uppercase tracking-wider text-cryo-800 pt-2">Bank Details</p>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <input className="input" placeholder="Bank Account Number" value={form.bankAccountNumber} onChange={(e) => setForm({ ...form, bankAccountNumber: e.target.value })} />
+            <input className="input" placeholder="Bank Name" value={form.bankName} onChange={(e) => setForm({ ...form, bankName: e.target.value })} />
+            <input className="input" placeholder="Branch Name" value={form.bankBranchName} onChange={(e) => setForm({ ...form, bankBranchName: e.target.value })} />
+            <input className="input uppercase font-mono" placeholder="IFSC Code (e.g., SBIN0001234)" value={form.bankIfscCode} onChange={(e) => setForm({ ...form, bankIfscCode: e.target.value })} />
           </div>
 
           <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 pt-2">Emergency Contact</p>

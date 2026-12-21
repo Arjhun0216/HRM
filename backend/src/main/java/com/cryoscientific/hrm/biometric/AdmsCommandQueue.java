@@ -16,7 +16,8 @@ import java.util.concurrent.atomic.AtomicLong;
 public class AdmsCommandQueue {
 
     private final ConcurrentHashMap<String, Queue<String>> queues = new ConcurrentHashMap<>();
-    private final AtomicLong commandId = new AtomicLong(1);
+    // Seed with epoch seconds so restarts/redeploys on Render never reuse an ID the terminal already executed
+    private final AtomicLong commandId = new AtomicLong(System.currentTimeMillis() / 1000L);
 
     public String enqueue(String serialNumber, String commandBody) {
         long id = commandId.getAndIncrement();

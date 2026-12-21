@@ -192,9 +192,23 @@ export function BiometricPage() {
                       <td className="px-5 py-3 text-xs">{u.lastPunchAt ? <span className="text-emerald-700 font-semibold">Has Logged In</span> : <span className="text-sky-700 font-medium">Registered on Machine</span>}</td>
                       <td className="px-5 py-3 font-mono text-cryo-700">{u.internalEmployeeId || '—'}</td>
                       <td className="px-5 py-3"><StatusBadge value={u.linkStatus} /></td>
-                      <td className="px-5 py-3 text-right">
+                      <td className="px-5 py-3 text-right space-x-2 whitespace-nowrap">
                         <button type="button" onClick={() => { setMapTarget(u); setSelectedEmpId(u.internalEmployeeId || employees[0]?.employeeId || ''); }}
                           className="btn-secondary text-xs px-3 py-1.5"><Link2 className="h-3.5 w-3.5" /> {u.linkStatus === 'LINKED' ? 'Remap' : 'Link'}</button>
+                        {u.linkStatus === 'LINKED' && (
+                          <button type="button" onClick={async () => {
+                            if (!window.confirm(`Unlink Machine ID ${u.deviceUserId}?`)) return;
+                            try {
+                              await biometricApi.unlinkDeviceUser(u.id);
+                              showToast(`Machine ID ${u.deviceUserId} unlinked.`, 'success');
+                              load();
+                            } catch (err) {
+                              showToast(getErrorMessage(err), 'error');
+                            }
+                          }} className="rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100">
+                            Unlink
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}
