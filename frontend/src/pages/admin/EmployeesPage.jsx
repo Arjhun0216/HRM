@@ -12,6 +12,7 @@ import { Modal, PageLoader, EmptyState, StatusBadge, Badge, formatDateTime } fro
 
 const EMPTY_EMP = {
   employeeId: '', fullName: '', email: '', phone: '', departmentId: '', designation: '',
+  employmentType: 'FULL_TIME',
   joiningDate: new Date().toISOString().slice(0, 10),
   machineUserRecordId: '',
   street: '', city: '', state: '', postalCode: '', country: 'India',
@@ -119,6 +120,7 @@ export function EmployeesPage() {
     setForm({
       employeeId: e.employeeId || '', fullName: e.fullName || '', email: e.email || '',
       phone: e.phone || '', departmentId: e.departmentId || '', designation: e.designation || '',
+      employmentType: e.employmentType === 'INTERN' ? 'INTERN' : 'FULL_TIME',
       joiningDate: e.joiningDate || new Date().toISOString().slice(0, 10),
       machineUserRecordId: '',
       street: e.address?.street || '', city: e.address?.city || '', state: e.address?.state || '',
@@ -151,6 +153,7 @@ export function EmployeesPage() {
     const payload = {
       employeeId: form.employeeId, fullName: form.fullName, email: form.email, phone: form.phone,
       departmentId: form.departmentId, designation: form.designation,
+      employmentType: form.employmentType || 'FULL_TIME',
       joiningDate: form.joiningDate || null,
       machineUserRecordId: form.machineUserRecordId || null,
       address: (form.street || form.city || form.state || form.postalCode)
@@ -356,6 +359,7 @@ export function EmployeesPage() {
                       <th className="px-5 py-3">Name & Email</th>
                       <th className="px-5 py-3">Department</th>
                       <th className="px-5 py-3">Designation</th>
+                      <th className="px-5 py-3">Type</th>
                       <th className="px-5 py-3">Status</th>
                       {isManager && <th className="px-5 py-3">Login Account</th>}
                       {isManager && <th className="px-5 py-3 text-right">Actions</th>}
@@ -395,6 +399,11 @@ export function EmployeesPage() {
                         )}
                       </td>
                           <td className="px-5 py-3 text-slate-600">{e.designation}</td>
+                          <td className="px-5 py-3">
+                            <Badge tone={e.employmentType === 'INTERN' ? 'amber' : 'blue'}>
+                              {e.employmentType === 'INTERN' ? 'Intern' : 'Employee'}
+                            </Badge>
+                          </td>
                           <td className="px-5 py-3"><StatusBadge value={e.employmentStatus} /></td>
                           {isManager && (
                             <td className="px-5 py-3">
@@ -625,6 +634,11 @@ export function EmployeesPage() {
               </select></div>
             <div><label className="block text-sm font-medium text-slate-700 mb-1">Designation</label>
               <input className="input" placeholder="Staff" value={form.designation} onChange={(e) => setForm({ ...form, designation: e.target.value })} /></div>
+            <div><label className="block text-sm font-medium text-slate-700 mb-1">Employment Type</label>
+              <select className="input" value={form.employmentType} onChange={(e) => setForm({ ...form, employmentType: e.target.value })}>
+                <option value="FULL_TIME">Employee (Full Time)</option>
+                <option value="INTERN">Intern / Trainee</option>
+              </select></div>
             <div><label className="block text-sm font-medium text-slate-700 mb-1">Joining Date</label>
               <input type="date" required className="input" value={form.joiningDate} onChange={(e) => setForm({ ...form, joiningDate: e.target.value })} /></div>
           </div>

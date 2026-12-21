@@ -5,7 +5,7 @@ import { attendanceApi, employeeApi } from '../../api/services';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { getErrorMessage } from '../../api/client';
-import { Modal, PageLoader, EmptyState, StatusBadge, formatMinutes, formatTime } from '../../components/Ui';
+import { Modal, PageLoader, EmptyState, StatusBadge, formatMinutes, formatLate, formatTime } from '../../components/Ui';
 
 function computeLiveNetMinutes(record, nowMs, isToday) {
   if (!record) return 0;
@@ -164,7 +164,7 @@ export function AttendancePage() {
                         {formatMinutes(netMins)}
                         {liveActive && <span className="ml-1.5 inline-block h-2 w-2 rounded-full bg-emerald-500 animate-pulse" title="Live active session" />}
                       </td>
-                      <td className="px-5 py-3 text-amber-700 font-medium whitespace-nowrap">{r.lateMinutes > 0 ? `${r.lateMinutes}m` : '—'}</td>
+                      <td className="px-5 py-3 text-amber-700 font-medium whitespace-nowrap">{formatLate(r.lateMinutes)}</td>
                       <td className="px-5 py-3">{r.punchCount}</td>
                       <td className="px-5 py-3 whitespace-nowrap">
                         <StatusBadge value={r.status} />

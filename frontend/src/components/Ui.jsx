@@ -138,6 +138,13 @@ export function formatMinutes(mins) {
   return `${h}h ${m}m`;
 }
 
+export function formatLate(mins) {
+  if (!mins || mins <= 0) return '—';
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return `${h}hr ${m} min`;
+}
+
 export function formatTime(iso) {
   if (!iso) return '—';
   try {

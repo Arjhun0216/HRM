@@ -369,6 +369,7 @@ public class ReportController {
         empMap.put("email", emp.getEmail());
         empMap.put("phone", emp.getPhone());
         empMap.put("designation", emp.getDesignation() == null ? "Staff" : emp.getDesignation());
+        empMap.put("employmentType", emp.getEmploymentType() != null ? emp.getEmploymentType().name() : "FULL_TIME");
         empMap.put("joiningDate", emp.getJoiningDate() != null ? emp.getJoiningDate().toString() : null);
         empMap.put("departmentId", emp.getDepartmentId());
         empMap.put("departmentName", deptName);

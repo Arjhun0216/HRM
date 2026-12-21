@@ -3,7 +3,7 @@ import { Clock, Coffee } from 'lucide-react';
 import { attendanceApi } from '../../api/services';
 import { useToast } from '../../context/ToastContext';
 import { getErrorMessage } from '../../api/client';
-import { PageLoader, EmptyState, StatusBadge, StatCard, formatMinutes, formatTime } from '../../components/Ui';
+import { PageLoader, EmptyState, StatusBadge, StatCard, formatMinutes, formatLate, formatTime } from '../../components/Ui';
 
 export function EmployeeAttendancePage() {
   const now = new Date();
@@ -76,7 +76,7 @@ export function EmployeeAttendancePage() {
                           ) : r.totalBreakMinutes > 0 ? `${r.totalBreakMinutes}m` : '—'}
                         </td>
                         <td className="px-5 py-3 font-semibold">{formatMinutes(r.totalWorkMinutes)}</td>
-                        <td className="px-5 py-3 text-amber-700">{r.lateMinutes > 0 ? `${r.lateMinutes}m` : '—'}</td>
+                        <td className="px-5 py-3 text-amber-700 whitespace-nowrap">{formatLate(r.lateMinutes)}</td>
                         <td className="px-5 py-3"><StatusBadge value={r.status} /></td>
                       </tr>
                     ))}

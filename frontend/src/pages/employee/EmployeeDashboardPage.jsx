@@ -4,7 +4,7 @@ import { Clock, LogIn, LogOut, CalendarCheck, CalendarX, CalendarDays, KeyRound,
 import { dashboardApi } from '../../api/services';
 import { useToast } from '../../context/ToastContext';
 import { getErrorMessage } from '../../api/client';
-import { StatCard, PageLoader, StatusBadge, EmptyState, formatMinutes, formatTime } from '../../components/Ui';
+import { StatCard, PageLoader, StatusBadge, EmptyState, formatMinutes, formatLate, formatTime } from '../../components/Ui';
 
 export function EmployeeDashboardPage() {
   const [data, setData] = useState(null);
@@ -59,7 +59,7 @@ export function EmployeeDashboardPage() {
           icon={LogIn}
           label="Today's Login Time"
           value={formatTime(today?.firstCheckIn)}
-          sub={today?.lateMinutes > 0 ? `Late by ${today.lateMinutes}m` : 'First punch after 6:00 AM'}
+          sub={today?.lateMinutes > 0 ? `Late by ${formatLate(today.lateMinutes)}` : 'First punch after 6:00 AM'}
           tone="green"
         />
         <StatCard
