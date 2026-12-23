@@ -107,6 +107,14 @@ public class ReportController {
 
             Map<LocalDate, AttendanceDaily> dailyByDate = byEmp.getOrDefault(emp.getEmployeeId(), List.of()).stream()
                     .collect(Collectors.toMap(AttendanceDaily::getDate, d -> d, (a, b) -> a));
+            if (!empStart.isAfter(today) && !end.isBefore(today)) {
+                AttendanceDaily todayRec = dailyByDate.get(today);
+                if (todayRec == null || todayRec.getFirstCheckIn() == null) {
+                    attendanceService.processDateForEmployee(emp.getEmployeeId(), today);
+                    attendanceDailyRepository.findByInternalEmployeeIdAndDate(emp.getEmployeeId(), today)
+                            .ifPresent(d -> dailyByDate.put(today, d));
+                }
+            }
 
             int presentDays = 0;
             int absentDays = 0;
@@ -252,7 +260,7 @@ public class ReportController {
                 .findFirst()
                 .orElse(null);
 
-        // Respect employee's joining date if they joined during this report period
+        // Ensure any logged-in raw punch in this range is processed into attendance_daily before building the sheet
         LocalDate effectiveStart = (emp.getJoiningDate() != null && emp.getJoiningDate().isAfter(start))
                 ? emp.getJoiningDate()
                 : start;
@@ -261,6 +269,15 @@ public class ReportController {
                 .findByInternalEmployeeIdAndDateBetweenOrderByDateDesc(emp.getEmployeeId(), effectiveStart, end);
         Map<LocalDate, AttendanceDaily> dailyByDate = empRange.stream()
                 .collect(Collectors.toMap(AttendanceDaily::getDate, d -> d, (a, b) -> a));
+        // If today has no attendance_daily yet (or no firstCheckIn), recalculate once from raw logs
+        if (!effectiveStart.isAfter(today) && !end.isBefore(today)) {
+            AttendanceDaily todayRec = dailyByDate.get(today);
+            if (todayRec == null || todayRec.getFirstCheckIn() == null) {
+                attendanceService.processDateForEmployee(emp.getEmployeeId(), today);
+                attendanceDailyRepository.findByInternalEmployeeIdAndDate(emp.getEmployeeId(), today)
+                        .ifPresent(d -> dailyByDate.put(today, d));
+            }
+        }
 
         List<LeaveRequest> empLeaves = leaveRequestRepository
                 .findByInternalEmployeeIdOrderByCreatedAtDesc(emp.getEmployeeId()).stream()
