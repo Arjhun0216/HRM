@@ -45,6 +45,13 @@ function downloadDeptCsv(report) {
   URL.revokeObjectURL(url);
 }
 
+function decimalHoursToHmm(decimal) {
+  const totalMins = Math.max(0, Math.round(Number(decimal || 0) * 60));
+  const h = Math.floor(totalMins / 60);
+  const m = totalMins % 60;
+  return `${h}.${String(m).padStart(2, '0')}`;
+}
+
 export function DepartmentDetailPage() {
   const { id } = useParams();
   const initial = defaultRange();
@@ -169,9 +176,9 @@ export function DepartmentDetailPage() {
       {/* Analytics KPIs (hidden when downloading/printing PDF report) */}
       <div className="no-print grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard icon={Users} label="Department Attendance %" value={`${summary.attendancePct ?? 0}%`} sub={`${summary.totalPresentDays ?? 0} present / ${summary.totalAbsentDays ?? 0} absent`} tone="blue" />
-        <StatCard icon={Users} label="Total Employees" value={summary.totalEmployees ?? 0} sub={`${report.totalWorkingDays} working days`} tone="green" />
+        <StatCard icon={Clock} label="Avg Working Hours" value={summary.avgWorkingHrsLabel || '0.00 hrs'} sub={`${report.totalWorkingDays} days in range`} tone="green" />
         <StatCard icon={Clock} label="Avg Logged-In Time" value={summary.avgLoginTime || '—'} tone="slate" />
-        <StatCard icon={Coffee} label="Avg Break Duration" value={`${summary.avgBreakMinutes ?? 0} min`} tone="amber" />
+        <StatCard icon={Coffee} label="Avg Break Duration" value={`${summary.avgBreakHrsLabel || '0.00'} hrs`} tone="amber" />
       </div>
 
       {/* Charts: Attendance % Pie + Avg Login Time & Break Duration (hidden when downloading PDF) */}
@@ -200,18 +207,25 @@ export function DepartmentDetailPage() {
 
         <div className="card-hover p-5 lg:col-span-2">
           <h2 className="text-sm font-bold text-cryo-950">Average Logged-In Time & Break Duration</h2>
-          <p className="text-xs text-slate-500 mb-4">By employee (login hour on 24h axis · break in minutes)</p>
+          <p className="text-xs text-slate-500 mb-4">Both shown in hours (H.MM format, e.g. 8.00 – 8.59 hrs)</p>
           <div className="h-60">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e0f2fe" />
                 <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#0c4a6e' }} />
-                <YAxis yAxisId="left" tick={{ fontSize: 11, fill: '#0284c7' }} unit="h" />
-                <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 11, fill: '#f59e0b' }} unit="m" />
-                <Tooltip contentStyle={{ borderRadius: '12px', borderColor: '#bae6fd', fontSize: '12px' }} />
+                <YAxis tick={{ fontSize: 11, fill: '#0c4a6e' }} tickFormatter={(v) => `${decimalHoursToHmm(v)}`} />
+                <Tooltip
+                  formatter={(value, name, props) => {
+                    if (name === 'Avg Login Time (hrs)') {
+                      return [`${props?.payload?.avgLoginLabel || decimalHoursToHmm(value)} hrs`, name];
+                    }
+                    return [`${props?.payload?.avgBreakLabel || decimalHoursToHmm(value)} hrs`, name];
+                  }}
+                  contentStyle={{ borderRadius: '12px', borderColor: '#bae6fd', fontSize: '12px' }}
+                />
                 <Legend wrapperStyle={{ fontSize: '12px' }} />
-                <Bar yAxisId="left" dataKey="avgLoginHour" name="Avg Login Hour" fill="#0ea5e9" radius={[6, 6, 0, 0]} />
-                <Bar yAxisId="right" dataKey="avgBreakMinutes" name="Avg Break (min)" fill="#f59e0b" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="avgLoginHour" name="Avg Login Time (hrs)" fill="#0284c7" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="avgBreakHour" name="Avg Break (hrs)" fill="#f59e0b" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>

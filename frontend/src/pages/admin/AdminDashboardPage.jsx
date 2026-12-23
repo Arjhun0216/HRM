@@ -14,10 +14,17 @@ import { useToast } from '../../context/ToastContext';
 import { getErrorMessage } from '../../api/client';
 import { Modal, PageLoader, StatusBadge, EmptyState, Badge, formatDateTime, formatMinutes, formatTime } from '../../components/Ui';
 
-const ICE_PIE_COLORS = ['#0284c7', '#0ea5e9', '#38bdf8', '#22d3ee', '#7dd3fc', '#6366f1', '#0369a1'];
-const HOURS_COLORS = ['#0369a1', '#0284c7', '#06b6d4', '#38bdf8', '#818cf8', '#2dd4bf', '#60a5fa'];
+const DISTINCT_COLORS = ['#0284c7', '#10b981', '#f59e0b', '#8b5cf6', '#f43f5e', '#06b6d4', '#ec4899', '#14b8a6'];
+const HOURS_COLORS = ['#0ea5e9', '#10b981', '#f59e0b', '#8b5cf6', '#ef4444', '#14b8a6', '#f97316', '#6366f1'];
 
-function IcePieCard({ title, subtitle, data, colors = ICE_PIE_COLORS, unit = '', emptyLabel = 'No data recorded for this date' }) {
+function decimalHoursToHmm(decimal) {
+  const totalMins = Math.max(0, Math.round(Number(decimal || 0) * 60));
+  const h = Math.floor(totalMins / 60);
+  const m = totalMins % 60;
+  return `${h}.${String(m).padStart(2, '0')}`;
+}
+
+function IcePieCard({ title, subtitle, data, colors = DISTINCT_COLORS, unit = '', useHmm = false, emptyLabel = 'No data recorded for this date' }) {
   const hasData = Array.isArray(data) && data.some((d) => Number(d.value) > 0);
   return (
     <div className="card-hover p-5 flex flex-col">
@@ -48,7 +55,13 @@ function IcePieCard({ title, subtitle, data, colors = ICE_PIE_COLORS, unit = '',
                 ))}
               </Pie>
               <Tooltip
-                formatter={(val) => [`${val}${unit}`, 'Value']}
+                formatter={(val, name, props) => {
+                  if (useHmm) {
+                    const label = props?.payload?.label || decimalHoursToHmm(val);
+                    return [`${label} hrs`, name];
+                  }
+                  return [`${val}${unit}`, name];
+                }}
                 contentStyle={{
                   background: 'rgba(255,255,255,0.96)',
                   borderColor: '#bae6fd',
@@ -237,9 +250,13 @@ export function AdminDashboardPage() {
                 <BarChart data={teamHoursBar}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e0f2fe" />
                   <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#0c4a6e' }} />
-                  <YAxis tick={{ fontSize: 11, fill: '#0c4a6e' }} unit="h" />
-                  <Tooltip formatter={(v) => [`${v} hrs`, 'Active Hours']} contentStyle={{ borderRadius: '12px', borderColor: '#bae6fd', fontSize: '12px' }} />
-                  <Bar dataKey="hours" name="Active Hours" fill="#0ea5e9" radius={[6, 6, 0, 0]} />
+                  <YAxis tick={{ fontSize: 11, fill: '#0c4a6e' }} tickFormatter={(v) => `${decimalHoursToHmm(v)}`} />
+                  <Tooltip formatter={(v) => [`${decimalHoursToHmm(v)} hrs`, 'Active Hours']} contentStyle={{ borderRadius: '12px', borderColor: '#bae6fd', fontSize: '12px' }} />
+                  <Bar dataKey="hours" name="Active Hours" radius={[6, 6, 0, 0]}>
+                    {teamHoursBar.map((entry, idx) => (
+                      <Cell key={entry.name} fill={HOURS_COLORS[idx % HOURS_COLORS.length]} />
+                    ))}
+                  </Bar>
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -254,10 +271,10 @@ export function AdminDashboardPage() {
         <div className="grid gap-6 lg:grid-cols-2">
           <IcePieCard
             title="Employee Working Hours Share"
-            subtitle="Hours logged today"
+            subtitle="Average hours logged today (H.MM)"
             data={data.workingHoursPie}
             colors={HOURS_COLORS}
-            unit=" hrs"
+            useHmm
           />
           <IcePieCard
             title="Team Login Time Distribution"
@@ -307,7 +324,7 @@ export function AdminDashboardPage() {
       <div>
         <h2 className="text-sm font-bold text-cryo-950 mb-3 flex items-center gap-2">
           <Building2 className="h-4 w-4 text-sky-500" />
-          Departments ({departments.length}) — click to view attendance sheet
+          Departments ({departments.length})
         </h2>
         {departments.length === 0 ? (
           <div className="card">
@@ -362,15 +379,15 @@ export function AdminDashboardPage() {
           title="Attendance % by Department"
           subtitle={`Percentage present on ${data.date}`}
           data={data.departmentAttendancePctPie}
-          colors={ICE_PIE_COLORS}
+          colors={DISTINCT_COLORS}
           unit="%"
         />
         <IcePieCard
           title="Working Hours Distribution"
-          subtitle="Total active hours by department"
+          subtitle="Avg working hrs per employee (H.MM format)"
           data={data.workingHoursPie}
           colors={HOURS_COLORS}
-          unit=" hrs"
+          useHmm
         />
         <IcePieCard
           title="Attendance Status Breakdown"

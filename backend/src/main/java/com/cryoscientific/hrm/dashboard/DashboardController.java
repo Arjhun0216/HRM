@@ -148,7 +148,7 @@ public class DashboardController {
             employeeSheet.add(row);
         }
 
-        // Pie Chart: Working Hours per employee (for Team Lead) or per department (for Manager)
+        // Pie Chart: Average Working Hours per employee (for Manager: per-dept avg across active employees; for Team Lead: each employee)
         List<Map<String, Object>> workingHoursPie = new ArrayList<>();
         if (actor != null && actor.role() == Role.DEPARTMENT_HEAD) {
             for (Map<String, Object> row : employeeSheet) {
@@ -156,23 +156,31 @@ public class DashboardController {
                 if (mins > 0) {
                     workingHoursPie.add(Map.of(
                             "name", row.get("fullName"),
-                            "value", Math.round((mins / 60.0) * 100.0) / 100.0
+                            "value", Math.round((mins / 60.0) * 100.0) / 100.0,
+                            "minutes", mins,
+                            "label", formatMinutesAsHmm(mins)
                     ));
                 }
             }
         } else {
             Map<String, Long> deptMins = new LinkedHashMap<>();
+            Map<String, Long> deptEmpCount = new LinkedHashMap<>();
             for (Map<String, Object> row : employeeSheet) {
                 String dName = String.valueOf(row.get("departmentName"));
                 long mins = ((Number) row.get("activeMinutes")).longValue();
                 if (mins > 0) {
                     deptMins.merge(dName, mins, Long::sum);
+                    deptEmpCount.merge(dName, 1L, Long::sum);
                 }
             }
             for (var e : deptMins.entrySet()) {
+                long count = deptEmpCount.getOrDefault(e.getKey(), 1L);
+                long avgMins = Math.round((double) e.getValue() / count);
                 workingHoursPie.add(Map.of(
                         "name", e.getKey(),
-                        "value", Math.round((e.getValue() / 60.0) * 100.0) / 100.0
+                        "value", Math.round((avgMins / 60.0) * 100.0) / 100.0,
+                        "minutes", avgMins,
+                        "label", formatMinutesAsHmm(avgMins)
                 ));
             }
         }
@@ -390,5 +398,10 @@ public class DashboardController {
         ));
         res.put("recentHistory", monthRows.stream().limit(10).toList());
         return res;
+    }
+
+    private String formatMinutesAsHmm(long totalMinutes) {
+        long safe = Math.max(0, totalMinutes);
+        return (safe / 60) + "." + String.format("%02d", safe % 60);
     }
 }

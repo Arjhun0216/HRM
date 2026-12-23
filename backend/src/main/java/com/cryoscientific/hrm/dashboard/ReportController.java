@@ -95,6 +95,9 @@ public class ReportController {
         long deptLoginSamples = 0;
         long deptTotalBreakMins = 0;
         long deptBreakSamples = 0;
+        long deptTotalWorkMins = 0;
+        long deptWorkSamples = 0;
+        Instant now = Instant.now();
 
         int sNo = 1;
         for (Employee emp : members) {
@@ -122,6 +125,8 @@ public class ReportController {
             int loginCount = 0;
             long breakMinsSum = 0;
             int breakCount = 0;
+            long workMinsSum = 0;
+            int workCount = 0;
 
             for (LocalDate d : empWorkingDates) {
                 AttendanceDaily rec = dailyByDate.get(d);
@@ -135,6 +140,14 @@ public class ReportController {
                         int minsFromMidnight = zdt.getHour() * 60 + zdt.getMinute();
                         loginMinsSum += minsFromMidnight;
                         loginCount++;
+                    }
+                    long dayWork = rec.getTotalWorkMinutes();
+                    if (dayWork <= 0 && d.equals(today) && rec.getFirstCheckIn() != null && rec.getLastCheckOut() == null) {
+                        dayWork = Math.max(0, Duration.between(rec.getFirstCheckIn(), now).toMinutes() - rec.getTotalBreakMinutes());
+                    }
+                    if (dayWork > 0) {
+                        workMinsSum += dayWork;
+                        workCount++;
                     }
                     if (rec.getTotalBreakMinutes() > 0) {
                         breakMinsSum += rec.getTotalBreakMinutes();
@@ -151,9 +164,12 @@ public class ReportController {
             deptLoginSamples += loginCount;
             deptTotalBreakMins += breakMinsSum;
             deptBreakSamples += breakCount;
+            deptTotalWorkMins += workMinsSum;
+            deptWorkSamples += workCount;
 
             long avgLoginMins = loginCount > 0 ? Math.round((double) loginMinsSum / loginCount) : -1;
             long avgBreakMins = breakCount > 0 ? Math.round((double) breakMinsSum / breakCount) : 0;
+            long avgWorkMins = workCount > 0 ? Math.round((double) workMinsSum / workCount) : 0;
             double empPct = empTotalWorkingDays > 0 ? Math.round((presentDays * 1000.0) / empTotalWorkingDays) / 10.0 : 0.0;
 
             Map<String, Object> row = new LinkedHashMap<>();
@@ -174,25 +190,42 @@ public class ReportController {
             row.put("avgLoginTime", formatMinutesAsTime(avgLoginMins));
             row.put("avgLoginHourDecimal", avgLoginMins >= 0 ? Math.round((avgLoginMins / 60.0) * 100.0) / 100.0 : 0);
             row.put("avgBreakMinutes", avgBreakMins);
+            row.put("avgWorkMinutes", avgWorkMins);
+            row.put("avgWorkHrsLabel", formatMinutesAsHmm(avgWorkMins));
             employeeRows.add(row);
 
-            memberChartData.add(Map.of(
-                    "name", emp.getFullName(),
-                    "avgLoginHour", avgLoginMins >= 0 ? Math.round((avgLoginMins / 60.0) * 100.0) / 100.0 : 0,
-                    "avgLoginLabel", formatMinutesAsTime(avgLoginMins),
-                    "avgBreakMinutes", avgBreakMins,
-                    "attendancePct", empPct
-            ));
+            Map<String, Object> chartPoint = new LinkedHashMap<>();
+            chartPoint.put("name", emp.getFullName());
+            chartPoint.put("avgLoginHour", avgLoginMins >= 0 ? Math.round((avgLoginMins / 60.0) * 100.0) / 100.0 : 0);
+            chartPoint.put("avgLoginLabel", avgLoginMins >= 0 ? formatMinutesAsHmm(avgLoginMins) : "0.00");
+            chartPoint.put("avgBreakHour", Math.round((avgBreakMins / 60.0) * 100.0) / 100.0);
+            chartPoint.put("avgBreakLabel", formatMinutesAsHmm(avgBreakMins));
+            chartPoint.put("avgBreakMinutes", avgBreakMins);
+            chartPoint.put("attendancePct", empPct);
+            memberChartData.add(chartPoint);
         }
 
         long overallDays = deptTotalPresent + deptTotalAbsent;
         double overallPct = overallDays > 0 ? Math.round((deptTotalPresent * 1000.0) / overallDays) / 10.0 : 0.0;
         long deptAvgLoginMins = deptLoginSamples > 0 ? Math.round((double) deptTotalLoginMins / deptLoginSamples) : -1;
         long deptAvgBreakMins = deptBreakSamples > 0 ? Math.round((double) deptTotalBreakMins / deptBreakSamples) : 0;
+        long deptAvgWorkMins = deptWorkSamples > 0 ? Math.round((double) deptTotalWorkMins / deptWorkSamples) : 0;
 
         String headName = headId != null
                 ? members.stream().filter(m -> headId.equals(m.getEmployeeId())).map(Employee::getFullName).findFirst().orElse(headId)
                 : "Unassigned";
+
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("totalEmployees", members.size());
+        summary.put("totalPresentDays", deptTotalPresent);
+        summary.put("totalAbsentDays", deptTotalAbsent);
+        summary.put("attendancePct", overallPct);
+        summary.put("avgLoginTime", formatMinutesAsTime(deptAvgLoginMins));
+        summary.put("avgLoginHrsLabel", deptAvgLoginMins >= 0 ? formatMinutesAsHmm(deptAvgLoginMins) : "—");
+        summary.put("avgBreakMinutes", deptAvgBreakMins);
+        summary.put("avgBreakHrsLabel", formatMinutesAsHmm(deptAvgBreakMins));
+        summary.put("avgWorkingMinutes", deptAvgWorkMins);
+        summary.put("avgWorkingHrsLabel", formatMinutesAsHmm(deptAvgWorkMins) + " hrs");
 
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("departmentId", dept.getId());
@@ -204,14 +237,7 @@ public class ReportController {
         res.put("to", end.toString());
         res.put("periodLabel", start.format(PERIOD_FMT) + " - " + end.format(PERIOD_FMT));
         res.put("totalWorkingDays", totalWorkingDays);
-        res.put("summary", Map.of(
-                "totalEmployees", members.size(),
-                "totalPresentDays", deptTotalPresent,
-                "totalAbsentDays", deptTotalAbsent,
-                "attendancePct", overallPct,
-                "avgLoginTime", formatMinutesAsTime(deptAvgLoginMins),
-                "avgBreakMinutes", deptAvgBreakMins
-        ));
+        res.put("summary", summary);
         res.put("attendancePie", List.of(
                 Map.of("name", "Present", "value", deptTotalPresent, "color", "#0ea5e9"),
                 Map.of("name", "Absent", "value", deptTotalAbsent, "color", "#f43f5e")
@@ -437,5 +463,10 @@ public class ReportController {
         int total = (int) (minsFromMidnight % 1440);
         LocalTime t = LocalTime.of(total / 60, total % 60);
         return t.format(TIME_12H);
+    }
+
+    private String formatMinutesAsHmm(long totalMinutes) {
+        long safe = Math.max(0, totalMinutes);
+        return (safe / 60) + "." + String.format("%02d", safe % 60);
     }
 }
