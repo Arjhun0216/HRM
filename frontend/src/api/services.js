@@ -96,4 +96,6 @@ export const reportApi = {
     api.get(`/reports/department/${departmentId}`, { params }).then((r) => r.data),
   employee: (employeeId, params) =>
     api.get(`/reports/employee/${encodeURIComponent(employeeId)}`, { params }).then((r) => r.data),
+  monthlyMatrix: (params) =>
+    api.get('/reports/monthly-matrix', { params }).then((r) => r.data),
 };

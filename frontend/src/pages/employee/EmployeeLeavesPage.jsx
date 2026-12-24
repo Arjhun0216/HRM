@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { CalendarDays, Plus, Info } from 'lucide-react';
 import { leaveApi } from '../../api/services';
 import { useToast } from '../../context/ToastContext';
+import { useAuth } from '../../context/AuthContext';
 import { getErrorMessage } from '../../api/client';
 import { Modal, PageLoader, EmptyState, StatusBadge, Badge } from '../../components/Ui';
 
@@ -13,6 +14,7 @@ export function EmployeeLeavesPage() {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ leaveType: 'CASUAL', startDate: '', endDate: '', reason: '' });
   const { showToast } = useToast();
+  const { isDeptHead } = useAuth();
 
   async function load() {
     setLoading(true);
@@ -40,7 +42,12 @@ export function EmployeeLeavesPage() {
     e.preventDefault();
     try {
       await leaveApi.apply(form);
-      showToast('Leave request submitted to Team Leader & Manager.', 'success');
+      showToast(
+        isDeptHead
+          ? 'Leave request submitted to Admin for approval.'
+          : 'Leave request submitted to Team Leader & Manager.',
+        'success',
+      );
       setOpen(false);
       setForm({ leaveType: 'CASUAL', startDate: '', endDate: '', reason: '' });
       load();
@@ -61,6 +68,7 @@ export function EmployeeLeavesPage() {
           <p className="text-sm text-slate-500">
             Leave Year: <strong>{summary?.leaveYearLabel || 'Mar–Feb'}</strong> ({summary?.leaveYearStart} to {summary?.leaveYearEnd})
             {summary?.employeeCategory === 'TRAINEE_INTERN' ? ' · Trainee / Intern Policy' : ' · Full-Time Policy'}
+            {isDeptHead ? ' · Approved by Admin only' : ''}
           </p>
         </div>
         <button type="button" onClick={() => { setModalSummary(summary); setOpen(true); }} className="btn-primary">
@@ -70,14 +78,16 @@ export function EmployeeLeavesPage() {
 
       {loading ? <PageLoader /> : (
         <>
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {balances.map((b) => (
               <div key={b.leaveType} className={`card-hover p-5 border-t-4 ${b.eligible ? 'border-t-sky-500' : 'border-t-slate-300'}`}>
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-xs font-bold uppercase tracking-wider text-cryo-900">{b.label}</p>
                   <Badge tone={b.eligible ? 'blue' : 'slate'}>{b.leaveType}</Badge>
                 </div>
-                {b.eligible ? (
+                {b.leaveType === 'OD' ? (
+                  <p className="mt-2 text-sm font-semibold text-cyan-800">Counted as Present</p>
+                ) : b.eligible ? (
                   <>
                     <p className="mt-2 text-2xl font-bold text-cryo-950">
                       {b.available} <span className="text-sm font-normal text-slate-500">/ {b.allocated} left</span>
@@ -110,7 +120,7 @@ export function EmployeeLeavesPage() {
                   <tbody className="divide-y divide-sky-100/70">
                     {leaves.map((l) => (
                       <tr key={l.id} className="hover:bg-sky-50/40">
-                        <td className="px-5 py-3"><Badge tone={l.leaveType === 'WFH' ? 'cyan' : 'blue'}>{l.leaveType}</Badge></td>
+                        <td className="px-5 py-3"><Badge tone={l.leaveType === 'WFH' || l.leaveType === 'OD' ? 'cyan' : 'blue'}>{l.leaveType}</Badge></td>
                         <td className="px-5 py-3 whitespace-nowrap">{l.startDate} → {l.endDate}</td>
                         <td className="px-5 py-3">{l.totalDays}</td>
                         <td className="px-5 py-3 text-slate-600">{l.reason}</td>
@@ -126,7 +136,7 @@ export function EmployeeLeavesPage() {
         </>
       )}
 
-      <Modal open={open} onClose={() => setOpen(false)} title="Apply for Leave / WFH">
+      <Modal open={open} onClose={() => setOpen(false)} title="Apply for Leave / WFH / OD">
         <form onSubmit={handleApply} className="space-y-4">
           <div>
             <label className="block text-sm font-medium text-cryo-900 mb-1">Leave Type</label>
@@ -136,24 +146,29 @@ export function EmployeeLeavesPage() {
               <option value="WFH" disabled={summary?.wfhEligible === false}>
                 Work From Home {summary?.wfhEligible === false ? '(Not eligible for Trainee/Intern)' : '(2 / week)'}
               </option>
+              <option value="OD">On Duty — OD (counted as Present)</option>
             </select>
           </div>
 
           {/* Live Available Leave Banner for selected leave type */}
           {selectedBal && (
             <div className={`rounded-xl border px-4 py-3 text-xs flex items-start gap-2.5 ${
-              selectedBal.eligible && selectedBal.available > 0
-                ? 'border-sky-200 bg-sky-50 text-cryo-900'
-                : 'border-rose-200 bg-rose-50 text-rose-800'
+              selectedBal.leaveType === 'OD'
+                ? 'border-cyan-200 bg-cyan-50 text-cyan-900'
+                : selectedBal.eligible && selectedBal.available > 0
+                  ? 'border-sky-200 bg-sky-50 text-cryo-900'
+                  : 'border-rose-200 bg-rose-50 text-rose-800'
             }`}>
               <Info className="h-4 w-4 shrink-0 mt-0.5" />
               <div>
                 <p className="font-semibold">
-                  {selectedBal.eligible
-                    ? `Available ${selectedBal.label}: ${selectedBal.available} day(s) left out of ${selectedBal.allocated}`
-                    : `${selectedBal.label} is not eligible for Trainee / Intern accounts.`}
+                  {selectedBal.leaveType === 'OD'
+                    ? 'On Duty (OD) is counted as PRESENT once approved (no yearly quota limit).'
+                    : selectedBal.eligible
+                      ? `Available ${selectedBal.label}: ${selectedBal.available} day(s) left out of ${selectedBal.allocated}`
+                      : `${selectedBal.label} is not eligible for Trainee / Intern accounts.`}
                 </p>
-                {selectedBal.eligible && (
+                {selectedBal.eligible && selectedBal.leaveType !== 'OD' && (
                   <p className="mt-0.5 opacity-80">
                     Cycle: {selectedBal.cycle} · Used: {selectedBal.used} · Pending: {selectedBal.pending}
                   </p>

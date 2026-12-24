@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CalendarDays, Check, X, Info } from 'lucide-react';
-import { employeeApi, leaveApi } from '../../api/services';
+import { CalendarDays, Check, X, Info, Plus, ShieldCheck } from 'lucide-react';
+import { departmentApi, employeeApi, leaveApi } from '../../api/services';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { getErrorMessage } from '../../api/client';
 import { Modal, PageLoader, EmptyState, StatusBadge, Badge } from '../../components/Ui';
@@ -10,20 +11,24 @@ export function LeavesAdminPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [items, setItems] = useState([]);
   const [employees, setEmployees] = useState([]);
+  const [departments, setDepartments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [balanceView, setBalanceView] = useState(null);
   const [loadingBalance, setLoadingBalance] = useState(false);
   const { showToast } = useToast();
+  const { user, isManager, isDeptHead } = useAuth();
 
   async function load() {
     setLoading(true);
     try {
-      const [leaves, emps] = await Promise.all([
+      const [leaves, emps, depts] = await Promise.all([
         leaveApi.listAll(statusFilter || undefined),
         employeeApi.list(),
+        departmentApi.list(),
       ]);
       setItems(leaves);
       setEmployees(emps);
+      setDepartments(depts);
     } catch (err) {
       showToast(getErrorMessage(err), 'error');
     } finally {
@@ -34,6 +39,14 @@ export function LeavesAdminPage() {
   useEffect(() => { load(); }, [statusFilter]);
 
   const empMap = Object.fromEntries(employees.map((e) => [e.employeeId, e]));
+  const teamLeadIds = new Set(
+    departments.map((d) => d.headEmployeeId?.trim().toUpperCase()).filter(Boolean),
+  );
+  const isTeamLeadRequest = (employeeId) => {
+    const id = employeeId?.trim().toUpperCase();
+    if (!id) return false;
+    return teamLeadIds.has(id) || (isDeptHead && user?.employeeId?.trim().toUpperCase() === id);
+  };
 
   async function openLeaveBalance(req) {
     setLoadingBalance(true);
@@ -69,12 +82,19 @@ export function LeavesAdminPage() {
           <h1 className="text-2xl font-bold text-cryo-950">Leave Requests</h1>
           <p className="text-sm text-slate-500">Click any leave type badge to inspect the employee's available balance (Mar–Feb cycle).</p>
         </div>
-        <select className="input w-auto" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-          <option value="">All Statuses</option>
-          <option value="PENDING">Pending</option>
-          <option value="APPROVED">Approved</option>
-          <option value="REJECTED">Rejected</option>
-        </select>
+        <div className="flex items-center gap-2.5 flex-wrap">
+          {isDeptHead && (
+            <Link to="/admin/my-leaves" className="btn-primary">
+              <Plus className="h-4 w-4" /> Apply My Leave
+            </Link>
+          )}
+          <select className="input w-auto" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+            <option value="">All Statuses</option>
+            <option value="PENDING">Pending</option>
+            <option value="APPROVED">Approved</option>
+            <option value="REJECTED">Rejected</option>
+          </select>
+        </div>
       </div>
 
       <div className="card overflow-hidden">
@@ -99,15 +119,19 @@ export function LeavesAdminPage() {
                 {items.map((l) => {
                   const emp = empMap[l.internalEmployeeId];
                   const detailUrl = `/admin/employees/${encodeURIComponent(l.internalEmployeeId)}`;
+                  const isTlReq = isTeamLeadRequest(l.internalEmployeeId);
                   return (
                     <tr key={l.id} className="hover:bg-sky-50/40">
                       <td className="px-5 py-3 font-mono font-semibold text-cryo-700 whitespace-nowrap">
                         <Link to={detailUrl} className="hover:underline">{l.internalEmployeeId}</Link>
                       </td>
                       <td className="px-5 py-3 whitespace-nowrap">
-                        <Link to={detailUrl} className="font-semibold text-cryo-950 hover:text-sky-700 hover:underline">
-                          {emp?.fullName || l.internalEmployeeId}
-                        </Link>
+                        <div className="flex items-center gap-2">
+                          <Link to={detailUrl} className="font-semibold text-cryo-950 hover:text-sky-700 hover:underline">
+                            {emp?.fullName || l.internalEmployeeId}
+                          </Link>
+                          {isTlReq && <Badge tone="cyan">Team Lead</Badge>}
+                        </div>
                       </td>
                       <td className="px-5 py-3 whitespace-nowrap">
                         <button
@@ -116,7 +140,7 @@ export function LeavesAdminPage() {
                           title="Click to check available leave balance"
                           className="inline-flex items-center gap-1 hover:scale-105 transition-transform cursor-pointer"
                         >
-                          <Badge tone={l.leaveType === 'WFH' ? 'cyan' : 'blue'}>
+                          <Badge tone={l.leaveType === 'WFH' || l.leaveType === 'OD' ? 'cyan' : 'blue'}>
                             {l.leaveType} <Info className="h-3 w-3 opacity-75" />
                           </Badge>
                         </button>
@@ -127,10 +151,17 @@ export function LeavesAdminPage() {
                       <td className="px-5 py-3"><StatusBadge value={l.status} /></td>
                       <td className="px-5 py-3 text-right space-x-1.5 whitespace-nowrap">
                         {l.status === 'PENDING' && (
-                          <>
-                            <button type="button" onClick={() => decide(l.id, true)} className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 transition"><Check className="h-3.5 w-3.5" /> Approve</button>
-                            <button type="button" onClick={() => decide(l.id, false)} className="inline-flex items-center gap-1 rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 transition"><X className="h-3.5 w-3.5" /> Reject</button>
-                          </>
+                          isTlReq && !isManager ? (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-medium text-cryo-800">
+                              <ShieldCheck className="h-3.5 w-3.5 text-sky-600" />
+                              Admin approval only
+                            </span>
+                          ) : (
+                            <>
+                              <button type="button" onClick={() => decide(l.id, true)} className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 transition"><Check className="h-3.5 w-3.5" /> Approve</button>
+                              <button type="button" onClick={() => decide(l.id, false)} className="inline-flex items-center gap-1 rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 transition"><X className="h-3.5 w-3.5" /> Reject</button>
+                            </>
+                          )
                         )}
                       </td>
                     </tr>
@@ -181,7 +212,9 @@ export function LeavesAdminPage() {
                       </p>
                     </div>
                     <div className="text-right shrink-0">
-                      {b.eligible ? (
+                      {b.leaveType === 'OD' ? (
+                        <Badge tone="cyan">Present</Badge>
+                      ) : b.eligible ? (
                         <p className="text-lg font-bold text-cryo-950">
                           {b.available} <span className="text-xs font-normal text-slate-500">/ {b.allocated}</span>
                         </p>

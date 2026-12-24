@@ -60,6 +60,10 @@ export default function App() {
                 <Route path="departments/:id" element={<DepartmentDetailPage />} />
                 <Route path="attendance" element={<AttendancePage />} />
                 <Route path="leaves" element={<LeavesAdminPage />} />
+                {/* Team Leader self-service leave application (Admin approval only) */}
+                <Route element={<RequireRoles roles={['DEPARTMENT_HEAD']} />}>
+                  <Route path="my-leaves" element={<EmployeeLeavesPage />} />
+                </Route>
                 {/* Manager-only system pages */}
                 <Route element={<RequireRoles roles={['HR_ADMIN']} />}>
                   <Route path="biometric" element={<BiometricPage />} />

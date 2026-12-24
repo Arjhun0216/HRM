@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import {
-  LayoutDashboard, Users, Building2, Clock, CalendarDays,
+  LayoutDashboard, Users, Building2, Clock, CalendarDays, CalendarPlus,
   Terminal, Fingerprint, UserCircle2, LogOut, KeyRound, Menu, X, Snowflake,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -27,6 +27,7 @@ const DEPT_HEAD_NAV = [
   { to: '/admin/departments', label: 'My Department', icon: Building2 },
   { to: '/admin/attendance', label: 'Team Attendance', icon: Clock },
   { to: '/admin/leaves', label: 'Team Leaves', icon: CalendarDays },
+  { to: '/admin/my-leaves', label: 'My Leaves', icon: CalendarPlus },
 ];
 
 const EMP_NAV = [
