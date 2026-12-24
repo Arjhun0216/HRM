@@ -93,10 +93,16 @@ public class AttendanceService {
         Map<String, Shift> shiftMap = shiftRepository.findAll().stream()
                 .collect(Collectors.toMap(Shift::getId, s -> s));
 
-        Set<String> onLeaveEmployeeIds = leaveRequestRepository
+        List<LeaveRequest> approvedToday = leaveRequestRepository
                 .findByStatusAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
-                        LeaveRequest.Status.APPROVED, date, date)
-                .stream()
+                        LeaveRequest.Status.APPROVED, date, date);
+        // OD (On Duty) counts as PRESENT; other approved leaves count as ON_LEAVE
+        Set<String> onOdEmployeeIds = approvedToday.stream()
+                .filter(lr -> lr.getLeaveType() == LeaveRequest.LeaveType.OD)
+                .map(LeaveRequest::getInternalEmployeeId)
+                .collect(Collectors.toSet());
+        Set<String> onLeaveEmployeeIds = approvedToday.stream()
+                .filter(lr -> lr.getLeaveType() != LeaveRequest.LeaveType.OD)
                 .map(LeaveRequest::getInternalEmployeeId)
                 .collect(Collectors.toSet());
 
@@ -124,8 +130,22 @@ public class AttendanceService {
             List<String> sourceLogIds = empLogs.stream().map(AttendanceLog::getId).toList();
             Shift shift = emp.getShiftId() != null ? shiftMap.get(emp.getShiftId()) : null;
             boolean onLeave = onLeaveEmployeeIds.contains(emp.getEmployeeId());
+            boolean onOd = onOdEmployeeIds.contains(emp.getEmployeeId());
 
             AttendanceCalculator.DailyComputation comp = calculator.calculate(date, punchTimes, shift, onLeave, zone, isToday);
+            if (onOd && comp.status() != AttendanceDaily.Status.PRESENT && comp.status() != AttendanceDaily.Status.HALF_DAY) {
+                comp = new AttendanceCalculator.DailyComputation(
+                        comp.firstCheckIn(),
+                        comp.lastCheckOut(),
+                        comp.breaks(),
+                        comp.totalBreakMinutes(),
+                        comp.totalWorkMinutes() > 0 ? comp.totalWorkMinutes() : 510,
+                        0,
+                        0,
+                        comp.punchCount(),
+                        AttendanceDaily.Status.PRESENT
+                );
+            }
 
             AttendanceDaily daily = existingOpt.orElseGet(() -> AttendanceDaily.builder()
                     .internalEmployeeId(emp.getEmployeeId())
@@ -187,15 +207,29 @@ public class AttendanceService {
                 .toList();
         List<String> sourceLogIds = empLogs.stream().map(AttendanceLog::getId).toList();
         Shift shift = emp.getShiftId() != null ? shiftRepository.findById(emp.getShiftId()).orElse(null) : null;
-        boolean onLeave = !leaveRequestRepository
+        List<LeaveRequest> approvedForEmp = leaveRequestRepository
                 .findByStatusAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
                         LeaveRequest.Status.APPROVED, date, date)
                 .stream()
                 .filter(lr -> employeeId.equals(lr.getInternalEmployeeId()))
-                .toList()
-                .isEmpty();
+                .toList();
+        boolean onOd = approvedForEmp.stream().anyMatch(lr -> lr.getLeaveType() == LeaveRequest.LeaveType.OD);
+        boolean onLeave = approvedForEmp.stream().anyMatch(lr -> lr.getLeaveType() != LeaveRequest.LeaveType.OD);
 
         AttendanceCalculator.DailyComputation comp = calculator.calculate(date, punchTimes, shift, onLeave, zone, isToday);
+        if (onOd && comp.status() != AttendanceDaily.Status.PRESENT && comp.status() != AttendanceDaily.Status.HALF_DAY) {
+            comp = new AttendanceCalculator.DailyComputation(
+                    comp.firstCheckIn(),
+                    comp.lastCheckOut(),
+                    comp.breaks(),
+                    comp.totalBreakMinutes(),
+                    comp.totalWorkMinutes() > 0 ? comp.totalWorkMinutes() : 510,
+                    0,
+                    0,
+                    comp.punchCount(),
+                    AttendanceDaily.Status.PRESENT
+            );
+        }
         Instant now = Instant.now();
 
         AttendanceDaily daily = existingOpt.orElseGet(() -> AttendanceDaily.builder()

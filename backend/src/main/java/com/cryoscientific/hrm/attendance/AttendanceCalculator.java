@@ -23,6 +23,7 @@ public class AttendanceCalculator {
     public static final LocalTime DAY_WINDOW_END = LocalTime.of(23, 59, 59);
     public static final LocalTime DEFAULT_SHIFT_START = LocalTime.of(9, 30, 0);
     public static final LocalTime DEFAULT_SHIFT_END = LocalTime.of(18, 0, 0);
+    public static final LocalTime HALF_DAY_LATE_CUTOFF = LocalTime.of(9, 31, 0);
 
     public record DailyComputation(
             Instant firstCheckIn,
@@ -72,15 +73,86 @@ public class AttendanceCalculator {
         }
 
         Instant first = sorted.getFirst();
+        long lateMinutes = computeLateMinutes(date, first, shift, zoneId);
+        boolean lateHalfDay = isLateForHalfDay(date, first, shift, zoneId);
+        // Status (PRESENT / HALF_DAY) is determined strictly by the first attendance punch.
+        AttendanceDaily.Status firstPunchStatus = lateHalfDay
+                ? AttendanceDaily.Status.HALF_DAY
+                : AttendanceDaily.Status.PRESENT;
 
         if (sorted.size() == 1) {
-            long late = computeLateMinutes(date, first, shift, zoneId);
-            // If the workday is still in progress (today), first fingerprint/face check-in marks the employee PRESENT.
+            // While the workday is still in progress (today), first punch marks PRESENT (or HALF_DAY if after 9:31 AM).
             // Only flag MISSING_PUNCH after the day has ended without a logout punch.
             AttendanceDaily.Status singlePunchStatus = dayInProgress
-                    ? AttendanceDaily.Status.PRESENT
-                    : AttendanceDaily.Status.MISSING_PUNCH;
-            return new DailyComputation(first, null, List.of(), 0, 0, late, 0, 1, singlePunchStatus);
+                    ? firstPunchStatus
+                    : (lateHalfDay ? AttendanceDaily.Status.HALF_DAY : AttendanceDaily.Status.MISSING_PUNCH);
+            return new DailyComputation(first, null, List.of(), 0, 0, lateMinutes, 0, 1, singlePunchStatus);
+        }
+
+        // While the workday is still in progress, punches alternate strictly as IN / OUT:
+        //  - Odd punch count  (3, 5, ...): returned from break -> ACTIVE (lastCheckOut = null), live work hours tick.
+        //  - Even punch count (2, 4, ...): stepped out / logged out -> break is OPEN, work hours pause at lastCheckOut.
+        if (dayInProgress) {
+            List<AttendanceDaily.BreakInterval> breaks = new ArrayList<>();
+            long detectedBreakMinutes = 0;
+
+            if (sorted.size() % 2 == 1) {
+                for (int i = 1; i + 1 < sorted.size(); i += 2) {
+                    Instant breakStart = sorted.get(i);
+                    Instant breakEnd = sorted.get(i + 1);
+                    long dur = Math.max(0, Duration.between(breakStart, breakEnd).toMinutes());
+                    breaks.add(AttendanceDaily.BreakInterval.builder()
+                            .start(breakStart)
+                            .end(breakEnd)
+                            .durationMinutes(dur)
+                            .build());
+                    detectedBreakMinutes += dur;
+                }
+                return new DailyComputation(
+                        first,
+                        null,
+                        breaks,
+                        detectedBreakMinutes,
+                        0, // left 0 so live net hours (now - first - completedBreaks) tick while active
+                        lateMinutes,
+                        0,
+                        sorted.size(),
+                        firstPunchStatus
+                );
+            } else {
+                // Closed intermediate breaks (pairs between first login and current logout)
+                for (int i = 1; i + 1 < sorted.size() - 1; i += 2) {
+                    Instant breakStart = sorted.get(i);
+                    Instant breakEnd = sorted.get(i + 1);
+                    long dur = Math.max(0, Duration.between(breakStart, breakEnd).toMinutes());
+                    breaks.add(AttendanceDaily.BreakInterval.builder()
+                            .start(breakStart)
+                            .end(breakEnd)
+                            .durationMinutes(dur)
+                            .build());
+                    detectedBreakMinutes += dur;
+                }
+                Instant last = sorted.getLast();
+                // Open break starting at the latest logout punch until the employee logs back in (or day ends)
+                breaks.add(AttendanceDaily.BreakInterval.builder()
+                        .start(last)
+                        .end(null)
+                        .durationMinutes(0)
+                        .build());
+                long grossMinutes = Math.max(0, Duration.between(first, last).toMinutes());
+                long netWorkMinutes = Math.max(0, grossMinutes - detectedBreakMinutes);
+                return new DailyComputation(
+                        first,
+                        last,
+                        breaks,
+                        detectedBreakMinutes,
+                        netWorkMinutes,
+                        lateMinutes,
+                        0,
+                        sorted.size(),
+                        firstPunchStatus
+                );
+            }
         }
 
         Instant last = sorted.getLast();
@@ -110,12 +182,7 @@ public class AttendanceCalculator {
                         : 0;
         long netWorkMinutes = Math.max(0, grossMinutes - breakMinutes);
 
-        long lateMinutes = computeLateMinutes(date, first, shift, zoneId);
         long earlyDepartureMinutes = computeEarlyDepartureMinutes(date, last, shift, zoneId);
-
-        AttendanceDaily.Status status = netWorkMinutes < 240
-                ? AttendanceDaily.Status.HALF_DAY
-                : AttendanceDaily.Status.PRESENT;
 
         return new DailyComputation(
                 first,
@@ -126,8 +193,17 @@ public class AttendanceCalculator {
                 lateMinutes,
                 earlyDepartureMinutes,
                 sorted.size(),
-                status
+                firstPunchStatus
         );
+    }
+
+    private boolean isLateForHalfDay(LocalDate date, Instant firstCheckIn, Shift shift, ZoneId zoneId) {
+        // Apply strict 9:31 AM -> HALF_DAY rule for the organization's default 9:30 AM schedule (no custom shift or 09:30 shift)
+        if (shift != null && shift.getStartTime() != null && !"09:30".equals(shift.getStartTime().trim())) {
+            return false;
+        }
+        Instant cutoff = ZonedDateTime.of(date, HALF_DAY_LATE_CUTOFF, zoneId).toInstant();
+        return firstCheckIn.isAfter(cutoff);
     }
 
     private long computeLateMinutes(LocalDate date, Instant firstCheckIn, Shift shift, ZoneId zoneId) {

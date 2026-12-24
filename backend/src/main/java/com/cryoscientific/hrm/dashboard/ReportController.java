@@ -295,14 +295,12 @@ public class ReportController {
                 .findByInternalEmployeeIdAndDateBetweenOrderByDateDesc(emp.getEmployeeId(), effectiveStart, end);
         Map<LocalDate, AttendanceDaily> dailyByDate = empRange.stream()
                 .collect(Collectors.toMap(AttendanceDaily::getDate, d -> d, (a, b) -> a));
-        // If today has no attendance_daily yet (or no firstCheckIn), recalculate once from raw logs
+        // Refresh today's attendance summary from raw logs so punch/break rules are always up-to-date
+        // (processDateForEmployee respects manualOverride and will not overwrite HR edits)
         if (!effectiveStart.isAfter(today) && !end.isBefore(today)) {
-            AttendanceDaily todayRec = dailyByDate.get(today);
-            if (todayRec == null || todayRec.getFirstCheckIn() == null) {
-                attendanceService.processDateForEmployee(emp.getEmployeeId(), today);
-                attendanceDailyRepository.findByInternalEmployeeIdAndDate(emp.getEmployeeId(), today)
-                        .ifPresent(d -> dailyByDate.put(today, d));
-            }
+            attendanceService.processDateForEmployee(emp.getEmployeeId(), today);
+            attendanceDailyRepository.findByInternalEmployeeIdAndDate(emp.getEmployeeId(), today)
+                    .ifPresent(d -> dailyByDate.put(today, d));
         }
 
         List<LeaveRequest> empLeaves = leaveRequestRepository
@@ -354,8 +352,11 @@ public class ReportController {
                 loginDays++;
                 loginHourDec = Math.round((minsFromMidnight / 60.0) * 100.0) / 100.0;
 
+                boolean hasOpenBreak = d.equals(today) && rec.getBreaks() != null
+                        && rec.getBreaks().stream().anyMatch(b -> b.getEnd() == null);
                 if (rec.getLastCheckOut() != null) {
-                    logoutStr = rec.getLastCheckOut().atZone(zone).format(TIME_12H);
+                    logoutStr = rec.getLastCheckOut().atZone(zone).format(TIME_12H)
+                            + (hasOpenBreak ? " (Break)" : "");
                     workMins = rec.getTotalWorkMinutes();
                 } else if (d.equals(today)) {
                     logoutStr = "Active";
@@ -445,6 +446,166 @@ public class ReportController {
         res.put("attendancePie", pie);
         res.put("dailyChartData", dailyChartData);
         res.put("rows", rows);
+        return res;
+    }
+
+    /**
+     * School-register style Monthly Attendance Matrix:
+     *  - Rows: employees (ID + Name + Department)
+     *  - Columns: every day of the month (01..31), explicitly marking Sundays (SUN) and Christmas Dec 25 (XMAS / Christmas)
+     *  - Cell codes: P (Present), HD (Half Day / late after 9:31 AM), OD (On Duty - counted Present), L (Leave), A (Absent), SUN, XMAS
+     */
+    @GetMapping("/monthly-matrix")
+    public Map<String, Object> monthlyMatrix(
+            @RequestParam(required = false) Integer year,
+            @RequestParam(required = false) Integer month,
+            @RequestParam(required = false) String departmentId,
+            @AuthenticationPrincipal UserPrincipal actor
+    ) {
+        ZoneId zone = attendanceService.getOrgZone();
+        LocalDate today = LocalDate.now(zone);
+        YearMonth ym = YearMonth.of(year != null ? year : today.getYear(), month != null ? month : today.getMonthValue());
+        LocalDate monthStart = ym.atDay(1);
+        LocalDate monthEnd = ym.atEndOfMonth();
+
+        Optional<Set<String>> scoped = departmentService.resolveScopedDepartmentIds(actor);
+        List<Employee> employees = employeeRepository.findAll().stream()
+                .filter(e -> scoped.isEmpty() || (e.getDepartmentId() != null && scoped.get().contains(e.getDepartmentId())))
+                .filter(e -> departmentId == null || departmentId.isBlank() || departmentId.equals(e.getDepartmentId()))
+                .sorted(Comparator.comparing(e -> e.getFullName() == null ? "" : e.getFullName(), String.CASE_INSENSITIVE_ORDER))
+                .toList();
+
+        Map<String, String> deptNames = new HashMap<>();
+        employees.stream()
+                .map(Employee::getDepartmentId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .forEach(did -> {
+                    try {
+                        deptNames.put(did, departmentService.findById(did).name());
+                    } catch (Exception ignored) {
+                        deptNames.put(did, "Unassigned");
+                    }
+                });
+
+        List<AttendanceDaily> monthLogs = attendanceDailyRepository.findByDateBetween(monthStart, monthEnd);
+        Map<String, Map<LocalDate, AttendanceDaily>> dailyByEmpDate = new HashMap<>();
+        for (AttendanceDaily rec : monthLogs) {
+            dailyByEmpDate.computeIfAbsent(rec.getInternalEmployeeId(), k -> new HashMap<>()).put(rec.getDate(), rec);
+        }
+
+        List<LeaveRequest> approvedLeaves = leaveRequestRepository
+                .findByStatusAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
+                        LeaveRequest.Status.APPROVED, monthEnd, monthStart);
+        Map<String, List<LeaveRequest>> leavesByEmp = approvedLeaves.stream()
+                .collect(Collectors.groupingBy(LeaveRequest::getInternalEmployeeId));
+
+        List<Map<String, Object>> daysMeta = new ArrayList<>();
+        for (LocalDate d = monthStart; !d.isAfter(monthEnd); d = d.plusDays(1)) {
+            boolean isSunday = d.getDayOfWeek() == DayOfWeek.SUNDAY;
+            boolean isChristmas = d.getMonthValue() == 12 && d.getDayOfMonth() == 25;
+            String holidayLabel = isChristmas ? "Christmas" : isSunday ? "Sunday" : null;
+            Map<String, Object> dm = new LinkedHashMap<>();
+            dm.put("day", d.getDayOfMonth());
+            dm.put("isoDate", d.toString());
+            dm.put("weekday", d.getDayOfWeek().name().substring(0, 3));
+            dm.put("isSunday", isSunday);
+            dm.put("isChristmas", isChristmas);
+            dm.put("holidayLabel", holidayLabel);
+            daysMeta.add(dm);
+        }
+
+        List<Map<String, Object>> matrixRows = new ArrayList<>();
+        int sNo = 1;
+        for (Employee emp : employees) {
+            Map<LocalDate, AttendanceDaily> empDaily = dailyByEmpDate.getOrDefault(emp.getEmployeeId(), Map.of());
+            List<LeaveRequest> empLeaves = leavesByEmp.getOrDefault(emp.getEmployeeId(), List.of());
+
+            List<String> cells = new ArrayList<>();
+            int pCount = 0;
+            int hdCount = 0;
+            int odCount = 0;
+            int lCount = 0;
+            int aCount = 0;
+
+            for (LocalDate d = monthStart; !d.isAfter(monthEnd); d = d.plusDays(1)) {
+                boolean isSunday = d.getDayOfWeek() == DayOfWeek.SUNDAY;
+                boolean isChristmas = d.getMonthValue() == 12 && d.getDayOfMonth() == 25;
+
+                if (isChristmas) {
+                    cells.add("XMAS");
+                    continue;
+                }
+                if (isSunday) {
+                    cells.add("SUN");
+                    continue;
+                }
+                if (d.isAfter(today)) {
+                    cells.add("");
+                    continue;
+                }
+                if (emp.getJoiningDate() != null && d.isBefore(emp.getJoiningDate())) {
+                    cells.add("—");
+                    continue;
+                }
+
+                LeaveRequest matchingLeave = null;
+                for (LeaveRequest lr : empLeaves) {
+                    if (!d.isBefore(lr.getStartDate()) && !d.isAfter(lr.getEndDate())) {
+                        matchingLeave = lr;
+                        break;
+                    }
+                }
+                AttendanceDaily rec = empDaily.get(d);
+
+                if (matchingLeave != null && matchingLeave.getLeaveType() == LeaveRequest.LeaveType.OD) {
+                    cells.add("OD");
+                    odCount++;
+                    pCount++; // OD is considered PRESENT
+                } else if (rec != null && rec.getFirstCheckIn() != null) {
+                    if (rec.getStatus() == AttendanceDaily.Status.HALF_DAY) {
+                        cells.add("HD");
+                        hdCount++;
+                    } else {
+                        cells.add("P");
+                        pCount++;
+                    }
+                } else if (rec != null && rec.getStatus() == AttendanceDaily.Status.PRESENT) {
+                    cells.add("P");
+                    pCount++;
+                } else if (rec != null && rec.getStatus() == AttendanceDaily.Status.HALF_DAY) {
+                    cells.add("HD");
+                    hdCount++;
+                } else if (matchingLeave != null || (rec != null && rec.getStatus() == AttendanceDaily.Status.ON_LEAVE)) {
+                    cells.add("L");
+                    lCount++;
+                } else {
+                    cells.add("A");
+                    aCount++;
+                }
+            }
+
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("sNo", sNo++);
+            row.put("employeeId", emp.getEmployeeId());
+            row.put("fullName", emp.getFullName());
+            row.put("departmentName", emp.getDepartmentId() != null ? deptNames.getOrDefault(emp.getDepartmentId(), "Unassigned") : "Unassigned");
+            row.put("cells", cells);
+            row.put("presentCount", pCount);
+            row.put("halfDayCount", hdCount);
+            row.put("odCount", odCount);
+            row.put("leaveCount", lCount);
+            row.put("absentCount", aCount);
+            matrixRows.add(row);
+        }
+
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("year", ym.getYear());
+        res.put("month", ym.getMonthValue());
+        res.put("monthLabel", ym.getMonth().name().charAt(0) + ym.getMonth().name().substring(1).toLowerCase(Locale.ROOT) + " " + ym.getYear());
+        res.put("periodLabel", monthStart.format(PERIOD_FMT) + " - " + monthEnd.format(PERIOD_FMT));
+        res.put("days", daysMeta);
+        res.put("employees", matrixRows);
         return res;
     }
 

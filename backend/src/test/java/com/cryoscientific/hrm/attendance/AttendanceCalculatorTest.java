@@ -126,6 +126,97 @@ class AttendanceCalculatorTest {
         assertThat(res.lateMinutes()).isEqualTo(20);
         assertThat(res.earlyDepartureMinutes()).isEqualTo(30);
         assertThat(res.totalWorkMinutes()).isEqualTo(460);
+        assertThat(res.status()).isEqualTo(AttendanceDaily.Status.HALF_DAY);
+    }
+
+    @Test
+    void marksLoginAfter931AmAsHalfDayEvenOnSinglePunch() {
+        LocalDate monday = LocalDate.of(2026, 12, 14);
+        var onTime = calculator.calculate(monday, List.of(atIst(monday, 9, 31)), null, false, IST, true);
+        var late = calculator.calculate(monday, List.of(atIst(monday, 9, 32)), null, false, IST, true);
+
+        assertThat(onTime.status()).isEqualTo(AttendanceDaily.Status.PRESENT);
+        assertThat(late.status()).isEqualTo(AttendanceDaily.Status.HALF_DAY);
+        assertThat(late.lateMinutes()).isEqualTo(2);
+    }
+
+    @Test
+    void handlesTwoPunchesDuringDayAsPresentWithOpenBreakAndPausedWork() {
+        LocalDate thursday = LocalDate.of(2026, 12, 24);
+        var res = calculator.calculate(thursday, List.of(
+                atIst(thursday, 9, 15), // first login (on time -> PRESENT)
+                atIst(thursday, 9, 30)  // logged out -> break opens
+        ), null, false, IST, true);
+
+        assertThat(res.firstCheckIn()).isEqualTo(atIst(thursday, 9, 15));
+        assertThat(res.lastCheckOut()).isEqualTo(atIst(thursday, 9, 30));
+        assertThat(res.breaks()).hasSize(1);
+        assertThat(res.breaks().getFirst().getStart()).isEqualTo(atIst(thursday, 9, 30));
+        assertThat(res.breaks().getFirst().getEnd()).isNull();
+        assertThat(res.totalBreakMinutes()).isZero();
+        assertThat(res.totalWorkMinutes()).isEqualTo(15);
+        assertThat(res.status()).isEqualTo(AttendanceDaily.Status.PRESENT);
+        assertThat(res.punchCount()).isEqualTo(2);
+    }
+
+    @Test
+    void handlesFourPunchesDuringDayWithOneClosedBreakAndOneOpenBreak() {
+        LocalDate thursday = LocalDate.of(2026, 12, 24);
+        var res = calculator.calculate(thursday, List.of(
+                atIst(thursday, 9, 15),  // first login (on time -> PRESENT)
+                atIst(thursday, 9, 30),  // break 1 start
+                atIst(thursday, 9, 53),  // break 1 end (23m)
+                atIst(thursday, 13, 0)   // logged out -> break 2 opens
+        ), null, false, IST, true);
+
+        assertThat(res.firstCheckIn()).isEqualTo(atIst(thursday, 9, 15));
+        assertThat(res.lastCheckOut()).isEqualTo(atIst(thursday, 13, 0));
+        assertThat(res.breaks()).hasSize(2);
+        assertThat(res.breaks().get(0).getEnd()).isEqualTo(atIst(thursday, 9, 53));
+        assertThat(res.breaks().get(0).getDurationMinutes()).isEqualTo(23);
+        assertThat(res.breaks().get(1).getStart()).isEqualTo(atIst(thursday, 13, 0));
+        assertThat(res.breaks().get(1).getEnd()).isNull();
+        assertThat(res.totalBreakMinutes()).isEqualTo(23);
+        assertThat(res.totalWorkMinutes()).isEqualTo(202); // 225 gross - 23 break
+        assertThat(res.status()).isEqualTo(AttendanceDaily.Status.PRESENT);
+        assertThat(res.punchCount()).isEqualTo(4);
+    }
+
+    @Test
+    void handlesThreePunchesAsOneCompletedBreakAndStillLoggedInPresent() {
+        LocalDate thursday = LocalDate.of(2026, 12, 24);
+        var res = calculator.calculate(thursday, List.of(
+                atIst(thursday, 9, 15), // first login (on time)
+                atIst(thursday, 9, 30), // break start
+                atIst(thursday, 9, 53)  // break end (still logged in!)
+        ), null, false, IST, true);
+
+        assertThat(res.firstCheckIn()).isEqualTo(atIst(thursday, 9, 15));
+        assertThat(res.lastCheckOut()).isNull();
+        assertThat(res.breaks()).hasSize(1);
+        assertThat(res.breaks().getFirst().getStart()).isEqualTo(atIst(thursday, 9, 30));
+        assertThat(res.breaks().getFirst().getEnd()).isEqualTo(atIst(thursday, 9, 53));
+        assertThat(res.totalBreakMinutes()).isEqualTo(23);
+        assertThat(res.totalWorkMinutes()).isZero(); // live hours tick while active
+        assertThat(res.lateMinutes()).isZero();
+        assertThat(res.status()).isEqualTo(AttendanceDaily.Status.PRESENT);
+        assertThat(res.punchCount()).isEqualTo(3);
+    }
+
+    @Test
+    void statusDependsStrictlyOnFirstAttendanceEvenIfShortDay() {
+        LocalDate thursday = LocalDate.of(2026, 12, 24);
+        var onTimeShort = calculator.calculate(thursday, List.of(
+                atIst(thursday, 9, 15),
+                atIst(thursday, 11, 0)
+        ), null, false, IST, false);
+        var lateLong = calculator.calculate(thursday, List.of(
+                atIst(thursday, 9, 32),
+                atIst(thursday, 19, 0)
+        ), null, false, IST, false);
+
+        assertThat(onTimeShort.status()).isEqualTo(AttendanceDaily.Status.PRESENT);
+        assertThat(lateLong.status()).isEqualTo(AttendanceDaily.Status.HALF_DAY);
     }
 
     @Test

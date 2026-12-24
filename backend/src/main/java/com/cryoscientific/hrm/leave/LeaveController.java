@@ -1,8 +1,12 @@
 package com.cryoscientific.hrm.leave;
 
+import com.cryoscientific.hrm.attendance.AttendanceService;
 import com.cryoscientific.hrm.audit.AuditService;
+import com.cryoscientific.hrm.auth.Role;
 import com.cryoscientific.hrm.auth.UserPrincipal;
+import com.cryoscientific.hrm.auth.UserRepository;
 import com.cryoscientific.hrm.common.ApiException;
+import com.cryoscientific.hrm.department.DepartmentRepository;
 import com.cryoscientific.hrm.department.DepartmentService;
 import com.cryoscientific.hrm.employee.Employee;
 import com.cryoscientific.hrm.employee.EmployeeRepository;
@@ -27,7 +31,10 @@ public class LeaveController {
 
     private final LeaveRequestRepository leaveRequestRepository;
     private final EmployeeRepository employeeRepository;
+    private final DepartmentRepository departmentRepository;
+    private final UserRepository userRepository;
     private final DepartmentService departmentService;
+    private final AttendanceService attendanceService;
     private final AuditService auditService;
 
     public record ApplyLeaveRequest(
@@ -192,6 +199,15 @@ public class LeaveController {
     private LeaveRequest review(String id, LeaveRequest.Status decision, ReviewRequest req, UserPrincipal actor) {
         LeaveRequest lr = leaveRequestRepository.findById(id)
                 .orElseThrow(() -> ApiException.notFound("Leave request not found: " + id));
+        if (actor == null || actor.role() != Role.HR_ADMIN) {
+            boolean isSelf = actor != null
+                    && actor.employeeId() != null
+                    && !actor.employeeId().isBlank()
+                    && actor.employeeId().equalsIgnoreCase(lr.getInternalEmployeeId());
+            if (isSelf || isTeamLeadEmployee(lr.getInternalEmployeeId())) {
+                throw ApiException.forbidden("Team Leader leave requests can only be approved or rejected by the Admin.");
+            }
+        }
         Optional<Set<String>> scoped = departmentService.resolveScopedDepartmentIds(actor);
         if (scoped.isPresent()) {
             String empDept = employeeRepository.findByEmployeeId(lr.getInternalEmployeeId())
@@ -212,9 +228,28 @@ public class LeaveController {
         lr.setUpdatedAt(Instant.now());
         LeaveRequest saved = leaveRequestRepository.save(lr);
 
+        // Immediately sync daily attendance when an OD (On Duty) or leave request is approved
+        if (decision == LeaveRequest.Status.APPROVED && saved.getStartDate() != null && saved.getEndDate() != null) {
+            for (LocalDate d = saved.getStartDate(); !d.isAfter(saved.getEndDate()); d = d.plusDays(1)) {
+                attendanceService.processDateForEmployee(saved.getInternalEmployeeId(), d);
+            }
+        }
+
         auditService.record(actor, "LEAVE_" + decision.name(), "leave_requests", saved.getId(),
                 Map.of("employeeId", lr.getInternalEmployeeId(), "days", lr.getTotalDays()));
         return saved;
+    }
+
+    private boolean isTeamLeadEmployee(String employeeId) {
+        if (employeeId == null || employeeId.isBlank()) {
+            return false;
+        }
+        String normalized = employeeId.trim().toUpperCase(Locale.ROOT);
+        boolean isHeadInDept = departmentRepository.existsByHeadEmployeeId(normalized);
+        boolean hasDeptHeadRole = userRepository.findByEmployeeId(normalized)
+                .map(u -> u.getRole() == Role.DEPARTMENT_HEAD)
+                .orElse(false);
+        return isHeadInDept || hasDeptHeadRole;
     }
 
     private String requireEmployeeId(UserPrincipal principal) {

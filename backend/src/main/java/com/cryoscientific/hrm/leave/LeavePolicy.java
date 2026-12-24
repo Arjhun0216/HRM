@@ -94,6 +94,7 @@ public final class LeavePolicy {
         balances.add(balanceRow("CASUAL", "Casual Leave", "Yearly (Mar–Feb)", CASUAL_YEARLY_LIMIT, casualUsed, casualPending, true));
         balances.add(balanceRow("SICK", "Sick Leave", "Yearly (Mar–Feb)", SICK_YEARLY_LIMIT, sickUsed, sickPending, true));
         balances.add(balanceRow("WFH", "Work From Home", trainee ? "Not eligible for Trainee/Intern" : "Weekly (Mon–Sun)", wfhAllocated, wfhUsed, wfhPending, !trainee));
+        balances.add(balanceRow("OD", "On Duty (OD)", "Counted as Present (no limit)", 0, 0, 0, true));
 
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("leaveYearLabel", leaveYearLabel(refDate));
