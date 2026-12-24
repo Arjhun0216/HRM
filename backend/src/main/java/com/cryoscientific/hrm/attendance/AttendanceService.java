@@ -14,13 +14,17 @@ import com.cryoscientific.hrm.shift.Shift;
 import com.cryoscientific.hrm.shift.ShiftRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
+import lombok.extern.slf4j.Slf4j;
 
 import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AttendanceService {
@@ -40,6 +44,22 @@ public class AttendanceService {
 
     public ZoneId getOrgZone() {
         return ZoneId.of(timezone);
+    }
+
+    /**
+     * On startup/redeploy, recalculate today's attendance from raw logs so stale pre-deploy summaries
+     * (e.g., an old 3-punch HALF_DAY record) are immediately fixed without waiting for a manual Process Date click.
+     * Respects manualOverride records.
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    public void refreshTodayOnStartup() {
+        try {
+            LocalDate today = LocalDate.now(getOrgZone());
+            List<AttendanceDaily> updated = processDate(today);
+            log.info("[ATTENDANCE] Refreshed {} active employee record(s) for {} on startup.", updated.size(), today);
+        } catch (Exception ex) {
+            log.warn("[ATTENDANCE] Startup refresh skipped: {}", ex.getMessage());
+        }
     }
 
     /**

@@ -80,7 +80,7 @@ export function LeavesAdminPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-cryo-950">Leave Requests</h1>
-          <p className="text-sm text-slate-500">Click any leave type badge to inspect the employee's available balance (Mar–Feb cycle).</p>
+          <p className="text-sm text-slate-500">Click any leave type badge to inspect available balance (Casual: 2/month · Sick: 10/year · WFH: 2/week).</p>
         </div>
         <div className="flex items-center gap-2.5 flex-wrap">
           {isDeptHead && (

@@ -5,19 +5,22 @@ import com.cryoscientific.hrm.employee.EmploymentType;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.TemporalAdjusters;
 import java.util.*;
 
 /**
  * CryoScientific Systems Leave Policy (March 1 -> February 28/29 leave year):
- *  - Full-Time:        CASUAL = 24/year, SICK = 10/year, WFH = 2/week (Mon-Sun)
- *  - Trainee / Intern: CASUAL = 24/year, SICK = 10/year, WFH = 0 (not eligible)
+ *  - Full-Time:        CASUAL = 2/month (24/year), SICK = 10/year, WFH = 2/week (Mon-Sun)
+ *  - Trainee / Intern: CASUAL = 2/month (24/year), SICK = 10/year, WFH = 0 (not eligible)
  */
 public final class LeavePolicy {
 
+    public static final double CASUAL_MONTHLY_LIMIT = 2.0;
     public static final double CASUAL_YEARLY_LIMIT = 24.0;
     public static final double SICK_YEARLY_LIMIT = 10.0;
     public static final double WFH_WEEKLY_LIMIT_FULL_TIME = 2.0;
+    private static final DateTimeFormatter MONTH_LABEL_FMT = DateTimeFormatter.ofPattern("MMM yyyy");
 
     private LeavePolicy() {}
 
@@ -60,6 +63,9 @@ public final class LeavePolicy {
         boolean trainee = isTraineeOrIntern(emp);
         LocalDate yrStart = leaveYearStart(refDate);
         LocalDate yrEnd = leaveYearEnd(refDate);
+        LocalDate monthStart = refDate.withDayOfMonth(1);
+        LocalDate monthEnd = refDate.withDayOfMonth(refDate.lengthOfMonth());
+        String monthLabel = refDate.format(MONTH_LABEL_FMT);
         LocalDate wkStart = weekStart(refDate);
         LocalDate wkEnd = weekEnd(refDate);
 
@@ -77,7 +83,7 @@ public final class LeavePolicy {
             boolean isApproved = lr.getStatus() == LeaveRequest.Status.APPROVED;
 
             if (lr.getLeaveType() == LeaveRequest.LeaveType.CASUAL) {
-                double overlap = overlapDays(lr.getStartDate(), lr.getEndDate(), yrStart, yrEnd);
+                double overlap = overlapDays(lr.getStartDate(), lr.getEndDate(), monthStart, monthEnd);
                 if (isApproved) casualUsed += overlap; else casualPending += overlap;
             } else if (lr.getLeaveType() == LeaveRequest.LeaveType.SICK) {
                 double overlap = overlapDays(lr.getStartDate(), lr.getEndDate(), yrStart, yrEnd);
@@ -91,7 +97,7 @@ public final class LeavePolicy {
         double wfhAllocated = trainee ? 0.0 : WFH_WEEKLY_LIMIT_FULL_TIME;
 
         List<Map<String, Object>> balances = new ArrayList<>();
-        balances.add(balanceRow("CASUAL", "Casual Leave", "Yearly (Mar–Feb)", CASUAL_YEARLY_LIMIT, casualUsed, casualPending, true));
+        balances.add(balanceRow("CASUAL", "Casual Leave", "Monthly (" + monthLabel + ")", CASUAL_MONTHLY_LIMIT, casualUsed, casualPending, true));
         balances.add(balanceRow("SICK", "Sick Leave", "Yearly (Mar–Feb)", SICK_YEARLY_LIMIT, sickUsed, sickPending, true));
         balances.add(balanceRow("WFH", "Work From Home", trainee ? "Not eligible for Trainee/Intern" : "Weekly (Mon–Sun)", wfhAllocated, wfhUsed, wfhPending, !trainee));
         balances.add(balanceRow("OD", "On Duty (OD)", "Counted as Present (no limit)", 0, 0, 0, true));
@@ -100,6 +106,9 @@ public final class LeavePolicy {
         res.put("leaveYearLabel", leaveYearLabel(refDate));
         res.put("leaveYearStart", yrStart.toString());
         res.put("leaveYearEnd", yrEnd.toString());
+        res.put("monthLabel", monthLabel);
+        res.put("monthStart", monthStart.toString());
+        res.put("monthEnd", monthEnd.toString());
         res.put("weekStart", wkStart.toString());
         res.put("weekEnd", wkEnd.toString());
         res.put("employeeCategory", trainee ? "TRAINEE_INTERN" : "FULL_TIME");

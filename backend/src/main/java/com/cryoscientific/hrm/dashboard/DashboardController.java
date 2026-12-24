@@ -74,6 +74,28 @@ public class DashboardController {
         List<AttendanceDaily> daily = attendanceDailyRepository.findByDate(target).stream()
                 .filter(d -> filteredIds.contains(d.getInternalEmployeeId()))
                 .toList();
+        // Auto-repair stale today records created by older punch/break logic (respects manualOverride)
+        if (isToday) {
+            boolean refreshed = false;
+            for (AttendanceDaily rec : daily) {
+                boolean looksStale = !rec.isManualOverride()
+                        && rec.getFirstCheckIn() != null
+                        && rec.getLastCheckOut() != null
+                        && (rec.getPunchCount() % 2 == 1
+                            || rec.getBreaks() == null
+                            || rec.getBreaks().isEmpty()
+                            || (rec.getStatus() == AttendanceDaily.Status.HALF_DAY && rec.getLateMinutes() == 0));
+                if (looksStale) {
+                    attendanceService.processDateForEmployee(rec.getInternalEmployeeId(), target);
+                    refreshed = true;
+                }
+            }
+            if (refreshed) {
+                daily = attendanceDailyRepository.findByDate(target).stream()
+                        .filter(d -> filteredIds.contains(d.getInternalEmployeeId()))
+                        .toList();
+            }
+        }
         Map<String, AttendanceDaily> dailyByEmp = daily.stream()
                 .collect(Collectors.toMap(AttendanceDaily::getInternalEmployeeId, d -> d, (a, b) -> a));
 

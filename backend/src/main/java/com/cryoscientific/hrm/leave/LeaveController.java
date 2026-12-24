@@ -67,7 +67,7 @@ public class LeaveController {
             throw ApiException.badRequest("Work From Home (WFH) is not eligible for Trainee / Intern accounts.");
         }
 
-        // Validate against March–Feb yearly quota (CASUAL 24, SICK 10) or Mon–Sun weekly quota (WFH 2)
+        // Validate against monthly quota (CASUAL 2/month), Mar–Feb yearly quota (SICK 10/year), or Mon–Sun weekly quota (WFH 2/week)
         if (req.leaveType() == LeaveRequest.LeaveType.CASUAL
                 || req.leaveType() == LeaveRequest.LeaveType.SICK
                 || req.leaveType() == LeaveRequest.LeaveType.WFH) {
@@ -81,7 +81,9 @@ public class LeaveController {
                 if (days > available) {
                     String cycleLabel = req.leaveType() == LeaveRequest.LeaveType.WFH
                             ? "this week (Mon–Sun)"
-                            : "leave year " + summary.get("leaveYearLabel") + " (Mar–Feb)";
+                            : req.leaveType() == LeaveRequest.LeaveType.CASUAL
+                                    ? summary.get("monthLabel") + " (2/month)"
+                                    : "leave year " + summary.get("leaveYearLabel") + " (Mar–Feb)";
                     throw ApiException.badRequest(
                             "Insufficient " + row.get("label") + " balance for " + cycleLabel
                                     + ". Available: " + available + " day(s), requested: " + days + " day(s).");

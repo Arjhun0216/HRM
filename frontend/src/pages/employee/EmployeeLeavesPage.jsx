@@ -141,7 +141,7 @@ export function EmployeeLeavesPage() {
           <div>
             <label className="block text-sm font-medium text-cryo-900 mb-1">Leave Type</label>
             <select className="input" value={form.leaveType} onChange={(e) => setForm({ ...form, leaveType: e.target.value })}>
-              <option value="CASUAL">Casual Leave (24 / year, Mar–Feb)</option>
+              <option value="CASUAL">Casual Leave (2 / month)</option>
               <option value="SICK">Sick Leave (10 / year, Mar–Feb)</option>
               <option value="WFH" disabled={summary?.wfhEligible === false}>
                 Work From Home {summary?.wfhEligible === false ? '(Not eligible for Trainee/Intern)' : '(2 / week)'}

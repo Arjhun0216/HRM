@@ -29,7 +29,7 @@ class LeavePolicyTest {
     }
 
     @Test
-    void fullTimeGets24Casual10SickAnd2WfhPerWeek() {
+    void fullTimeGets2CasualPerMonth10SickPerYearAnd2WfhPerWeek() {
         Employee emp = Employee.builder()
                 .employeeId("CSS-001")
                 .employmentType(EmploymentType.FULL_TIME)
@@ -37,8 +37,12 @@ class LeavePolicyTest {
                 .build();
 
         List<LeaveRequest> reqs = List.of(
+                // Earlier month casual leave should NOT reduce December's 2-day monthly allowance
                 LeaveRequest.builder().leaveType(LeaveRequest.LeaveType.CASUAL)
                         .startDate(LocalDate.of(2026, 4, 1)).endDate(LocalDate.of(2026, 4, 3))
+                        .status(LeaveRequest.Status.APPROVED).build(),
+                LeaveRequest.builder().leaveType(LeaveRequest.LeaveType.CASUAL)
+                        .startDate(LocalDate.of(2026, 12, 10)).endDate(LocalDate.of(2026, 12, 10))
                         .status(LeaveRequest.Status.APPROVED).build(),
                 LeaveRequest.builder().leaveType(LeaveRequest.LeaveType.SICK)
                         .startDate(LocalDate.of(2026, 5, 10)).endDate(LocalDate.of(2026, 5, 11))
@@ -50,7 +54,8 @@ class LeavePolicyTest {
 
         Map<String, Object> summary = LeavePolicy.computeSummary(emp, reqs, LocalDate.of(2026, 12, 21));
         assertThat(summary.get("wfhEligible")).isEqualTo(true);
-        assertThat(findBalance(summary, "CASUAL").get("available")).isEqualTo(21.0);
+        assertThat(findBalance(summary, "CASUAL").get("allocated")).isEqualTo(2.0);
+        assertThat(findBalance(summary, "CASUAL").get("available")).isEqualTo(1.0);
         assertThat(findBalance(summary, "SICK").get("available")).isEqualTo(8.0);
         assertThat(findBalance(summary, "WFH").get("available")).isEqualTo(1.0);
     }
@@ -65,7 +70,7 @@ class LeavePolicyTest {
 
         Map<String, Object> summary = LeavePolicy.computeSummary(trainee, List.of(), LocalDate.of(2026, 12, 21));
         assertThat(summary.get("wfhEligible")).isEqualTo(false);
-        assertThat(findBalance(summary, "CASUAL").get("allocated")).isEqualTo(24.0);
+        assertThat(findBalance(summary, "CASUAL").get("allocated")).isEqualTo(2.0);
         assertThat(findBalance(summary, "SICK").get("allocated")).isEqualTo(10.0);
         assertThat(findBalance(summary, "WFH").get("eligible")).isEqualTo(false);
         assertThat(findBalance(summary, "WFH").get("available")).isEqualTo(0.0);

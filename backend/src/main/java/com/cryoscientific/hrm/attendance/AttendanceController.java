@@ -53,6 +53,26 @@ public class AttendanceController {
         boolean isToday = target.equals(LocalDate.now(attendanceService.getOrgZone()));
         Instant now = Instant.now();
         List<AttendanceDaily> all = attendanceDailyRepository.findByDate(target);
+        // Auto-repair stale today records created by older punch/break logic (respects manualOverride)
+        if (isToday) {
+            boolean refreshed = false;
+            for (AttendanceDaily rec : all) {
+                boolean looksStale = !rec.isManualOverride()
+                        && rec.getFirstCheckIn() != null
+                        && rec.getLastCheckOut() != null
+                        && (rec.getPunchCount() % 2 == 1
+                            || rec.getBreaks() == null
+                            || rec.getBreaks().isEmpty()
+                            || (rec.getStatus() == AttendanceDaily.Status.HALF_DAY && rec.getLateMinutes() == 0));
+                if (looksStale) {
+                    attendanceService.processDateForEmployee(rec.getInternalEmployeeId(), target);
+                    refreshed = true;
+                }
+            }
+            if (refreshed) {
+                all = attendanceDailyRepository.findByDate(target);
+            }
+        }
         // Compute live net hours for employees currently logged in today (no logout punch yet)
         if (isToday) {
             for (AttendanceDaily rec : all) {
