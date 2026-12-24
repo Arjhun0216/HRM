@@ -10,6 +10,7 @@ import { authApi } from '../api/services';
 import { getErrorMessage } from '../api/client';
 import { Modal } from '../components/Ui';
 import { CryoLogo } from '../components/CryoLogo';
+import { isNativeAndroid } from '../native/capacitorInit';
 
 const MANAGER_NAV = [
   { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true },
@@ -38,10 +39,35 @@ const EMP_NAV = [
   { to: '/employee/password', label: 'Change Password', icon: KeyRound },
 ];
 
+const MANAGER_BOTTOM_NAV = [
+  { to: '/admin', label: 'Home', icon: LayoutDashboard, end: true },
+  { to: '/admin/departments', label: 'Depts', icon: Building2 },
+  { to: '/admin/employees', label: 'Staff', icon: Users },
+  { to: '/admin/attendance', label: 'Attend.', icon: Clock },
+  { to: '/admin/leaves', label: 'Leaves', icon: CalendarDays },
+];
+
+const DEPT_HEAD_BOTTOM_NAV = [
+  { to: '/admin', label: 'Team', icon: LayoutDashboard, end: true },
+  { to: '/admin/departments', label: 'Dept', icon: Building2 },
+  { to: '/admin/attendance', label: 'Attend.', icon: Clock },
+  { to: '/admin/leaves', label: 'Leaves', icon: CalendarDays },
+  { to: '/admin/my-leaves', label: 'My Leave', icon: CalendarPlus },
+];
+
+const EMP_BOTTOM_NAV = [
+  { to: '/employee', label: 'Home', icon: LayoutDashboard, end: true },
+  { to: '/employee/attendance', label: 'Attend.', icon: Clock },
+  { to: '/employee/leaves', label: 'Leaves', icon: CalendarDays },
+  { to: '/employee/profile', label: 'Profile', icon: UserCircle2 },
+];
+
 export function AppLayout({ variant }) {
   const { user, logout, isManager, isDeptHead } = useAuth();
   const isAdmin = variant === 'admin';
+  const isAndroidApp = isNativeAndroid();
   const nav = !isAdmin ? EMP_NAV : isManager ? MANAGER_NAV : DEPT_HEAD_NAV;
+  const bottomNav = !isAdmin ? EMP_BOTTOM_NAV : isManager ? MANAGER_BOTTOM_NAV : DEPT_HEAD_BOTTOM_NAV;
   const { showToast } = useToast();
   const [open, setOpen] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
@@ -49,10 +75,10 @@ export function AppLayout({ variant }) {
   const [savingPw, setSavingPw] = useState(false);
 
   const portalLabel = isManager
-    ? 'Manager · All Departments'
+    ? (isAndroidApp ? 'Manager' : 'Manager · All Departments')
     : isDeptHead
       ? 'Team Leader'
-      : 'Employee Portal';
+      : (isAndroidApp ? 'Employee' : 'Employee Portal');
 
   async function handlePwSubmit(e) {
     e.preventDefault();
@@ -150,7 +176,12 @@ export function AppLayout({ variant }) {
         <div className="fixed inset-0 z-40 lg:hidden flex">
           <div className="fixed inset-0 bg-cryo-950/40 backdrop-blur-sm" onClick={() => setOpen(false)} />
           <div className="relative flex w-64 max-w-[80vw] flex-col z-50">
-            <button type="button" onClick={() => setOpen(false)} className="absolute right-3 top-4 p-1 text-white/80">
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className={`absolute right-3 top-4 p-1.5 rounded-lg ${isAdmin ? 'text-white/85 hover:bg-white/15' : 'text-cryo-700 hover:bg-sky-100'}`}
+              aria-label="Close menu"
+            >
               <X className="h-5 w-5" />
             </button>
             {sidebar}
@@ -159,24 +190,54 @@ export function AppLayout({ variant }) {
       )}
 
       <div className="flex flex-1 flex-col lg:pl-64 min-w-0">
-        <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-sky-200/75 bg-white/80 backdrop-blur-md px-4 sm:px-6 shadow-sm shadow-sky-100/40">
-          <div className="flex items-center gap-3">
-            <button type="button" onClick={() => setOpen(true)} className="rounded-xl p-2 text-cryo-700 hover:bg-sky-100 lg:hidden">
+        <header className={`sticky top-0 z-20 flex ${isAndroidApp ? 'h-14' : 'h-16'} items-center justify-between border-b border-sky-200/75 bg-white/90 backdrop-blur-md px-3 sm:px-6 shadow-sm shadow-sky-100/40`}>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setOpen(true)}
+              className="rounded-xl p-2 text-cryo-700 hover:bg-sky-100 lg:hidden shrink-0"
+              aria-label="Open menu"
+            >
               <Menu className="h-5 w-5" />
             </button>
-            <span className="text-sm font-bold text-cryo-950">
-              CryoScientific Systems Pvt. Ltd.
+            <span className="text-sm font-bold text-cryo-950 truncate">
+              {isAndroidApp ? 'CryoHRM' : 'CryoScientific Systems Pvt. Ltd.'}
             </span>
           </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-sky-50 to-cyan-50 px-3.5 py-1 text-xs font-semibold text-cryo-800 border border-sky-200 shadow-sm shadow-sky-100/50">
-            <Snowflake className="h-3.5 w-3.5 text-sky-500" />
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-sky-50 to-cyan-50 px-3 py-1 text-[11px] sm:text-xs font-semibold text-cryo-800 border border-sky-200 shadow-sm shadow-sky-100/50 shrink-0">
+            <Snowflake className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-sky-500" />
             {portalLabel}
           </span>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+        <main className={`flex-1 max-w-7xl w-full mx-auto ${isAndroidApp ? 'android-main' : 'p-4 sm:p-6 lg:p-8'}`}>
           <Outlet />
         </main>
+
+        {/* Android-only bottom navigation bar for comfortable one-hand phone use */}
+        {isAndroidApp && (
+          <nav className="no-print android-bottom-nav fixed bottom-0 inset-x-0 z-30 border-t border-sky-200/90 bg-white/95 backdrop-blur-md">
+            <div className="flex items-stretch justify-around px-1 py-1">
+              {bottomNav.map(({ to, label, icon: Icon, end }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  end={end}
+                  className={({ isActive }) =>
+                    `flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-semibold transition-all ${
+                      isActive
+                        ? 'text-cryo-700 bg-sky-50'
+                        : 'text-slate-500 active:bg-sky-50/70'
+                    }`
+                  }
+                >
+                  <Icon className="h-5 w-5" />
+                  <span className="truncate max-w-[64px]">{label}</span>
+                </NavLink>
+              ))}
+            </div>
+          </nav>
+        )}
       </div>
 
       <Modal open={pwOpen} onClose={() => setPwOpen(false)} title="Change Password">

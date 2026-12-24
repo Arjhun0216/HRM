@@ -10,6 +10,7 @@ import { useToast } from '../../context/ToastContext';
 import { getErrorMessage } from '../../api/client';
 import { PageLoader, Badge, StatCard, EmptyState } from '../../components/Ui';
 import { ReportHeader, COMPANY_NAME, COMPANY_ADDRESS } from '../../components/ReportHeader';
+import { downloadCsvFile, printReportPage } from '../../native/fileActions';
 
 function defaultRange() {
   const now = new Date();
@@ -35,14 +36,7 @@ function downloadDeptCsv(report) {
       r.absentDays,
     ]),
   ];
-  const csv = lines.map((row) => row.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${report.departmentName.replace(/\s+/g, '_')}_Report_${report.from}_to_${report.to}.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
+  downloadCsvFile(`${report.departmentName.replace(/\s+/g, '_')}_Report_${report.from}_to_${report.to}.csv`, lines);
 }
 
 function decimalHoursToHmm(decimal) {
@@ -104,7 +98,7 @@ export function DepartmentDetailPage() {
           <button type="button" onClick={() => downloadDeptCsv(report)} className="btn-secondary">
             <Download className="h-4 w-4" /> CSV
           </button>
-          <button type="button" onClick={() => window.print()} className="btn-primary">
+          <button type="button" onClick={() => printReportPage(`${report.departmentName}_Attendance_${report.from}_to_${report.to}`)} className="btn-primary">
             <Printer className="h-4 w-4" /> Download PDF
           </button>
         </div>

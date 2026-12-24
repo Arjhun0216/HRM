@@ -11,6 +11,7 @@ import { useToast } from '../../context/ToastContext';
 import { getErrorMessage } from '../../api/client';
 import { Modal, PageLoader, StatCard, StatusBadge, Badge, EmptyState, formatMinutes } from '../../components/Ui';
 import { ReportHeader, COMPANY_NAME, COMPANY_ADDRESS } from '../../components/ReportHeader';
+import { downloadCsvFile, printReportPage } from '../../native/fileActions';
 
 function defaultRange() {
   const now = new Date();
@@ -38,14 +39,7 @@ function downloadEmpCsv(report) {
       `${r.breakMinutes}m`,
     ]),
   ];
-  const csv = lines.map((row) => row.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${emp.employeeId}_${emp.fullName.replace(/\s+/g, '_')}_Report_${report.from}_to_${report.to}.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
+  downloadCsvFile(`${emp.employeeId}_${emp.fullName.replace(/\s+/g, '_')}_Report_${report.from}_to_${report.to}.csv`, lines);
 }
 
 export function EmployeeDetailPage() {
@@ -159,7 +153,7 @@ export function EmployeeDetailPage() {
           <button type="button" onClick={() => downloadEmpCsv(report)} className="btn-secondary">
             <Download className="h-4 w-4" /> CSV
           </button>
-          <button type="button" onClick={() => window.print()} className="btn-primary">
+          <button type="button" onClick={() => printReportPage(`${emp.employeeId}_Attendance_${report.from}_to_${report.to}`)} className="btn-primary">
             <Printer className="h-4 w-4" /> Download PDF
           </button>
         </div>

@@ -41,18 +41,18 @@ export function LoginPage() {
         <div className="absolute -bottom-24 left-1/3 h-80 w-80 rounded-full bg-sky-200/40 blur-3xl" />
       </div>
 
-      <header className="relative z-10 border-b border-sky-200/70 bg-white/75 backdrop-blur-md px-6 py-4">
-        <div className="max-w-6xl mx-auto flex items-center justify-between">
+      <header className="relative z-10 border-b border-sky-200/70 bg-white/80 backdrop-blur-md px-4 sm:px-6 py-3 sm:py-4">
+        <div className="max-w-6xl mx-auto flex items-center justify-between gap-2">
           <CryoLogo />
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50/90 px-3 py-1 text-xs font-semibold text-cryo-800">
+          <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50/90 px-3 py-1 text-xs font-semibold text-cryo-800">
             <Snowflake className="h-3.5 w-3.5 text-sky-500" />
             Internal HR & Attendance Portal
           </span>
         </div>
       </header>
 
-      <main className="relative z-10 flex-1 flex items-center justify-center p-6">
-        <div className="w-full max-w-md card p-8 border-t-4 border-t-sky-500 shadow-frost">
+      <main className="relative z-10 flex-1 flex items-center justify-center p-4 sm:p-6">
+        <div className="w-full max-w-md card p-6 sm:p-8 border-t-4 border-t-sky-500 shadow-frost">
           <div className="mb-6 text-center">
             <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400 to-cryo-600 text-white shadow-frost-sm">
               <Snowflake className="h-6 w-6" />

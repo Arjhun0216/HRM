@@ -7,6 +7,7 @@ import { useToast } from '../../context/ToastContext';
 import { getErrorMessage } from '../../api/client';
 import { Modal, PageLoader, EmptyState, StatusBadge, Badge, formatMinutes, formatLate, formatTime } from '../../components/Ui';
 import { ReportHeader, COMPANY_NAME, COMPANY_ADDRESS } from '../../components/ReportHeader';
+import { downloadCsvFile, printReportPage } from '../../native/fileActions';
 
 function getMondayOfCurrentWeek() {
   const now = new Date();
@@ -49,14 +50,7 @@ const CELL_STYLE = {
 };
 
 function downloadCsv(filename, rows) {
-  const csv = rows.map((row) => row.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
+  downloadCsvFile(filename, rows);
 }
 
 export function AttendancePage() {
@@ -360,7 +354,7 @@ export function AttendancePage() {
                 <button type="button" onClick={handleDownloadMonthlyCsv} className="btn-secondary text-xs">
                   <Download className="h-3.5 w-3.5" /> Download CSV
                 </button>
-                <button type="button" onClick={() => window.print()} className="btn-primary text-xs">
+                <button type="button" onClick={() => printReportPage(`Monthly_Attendance_${monthlyData?.year || ''}_${monthlyData?.month || ''}`)} className="btn-primary text-xs">
                   <Printer className="h-3.5 w-3.5" /> Download PDF
                 </button>
                 <button type="button" onClick={() => setMonthlyOpen(false)} className="rounded-xl p-1.5 text-slate-500 hover:bg-sky-100">
@@ -457,7 +451,7 @@ export function AttendancePage() {
                 <button type="button" onClick={handleDownloadDayCsv} className="btn-secondary text-xs">
                   <Download className="h-3.5 w-3.5" /> Download CSV
                 </button>
-                <button type="button" onClick={() => window.print()} className="btn-primary text-xs">
+                <button type="button" onClick={() => printReportPage(`Day_Attendance_${date}`)} className="btn-primary text-xs">
                   <Printer className="h-3.5 w-3.5" /> Download PDF
                 </button>
                 <button type="button" onClick={() => setDayPrintOpen(false)} className="rounded-xl p-1.5 text-slate-500 hover:bg-sky-100">

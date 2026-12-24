@@ -121,7 +121,13 @@ export function Modal({ open, onClose, title, children, wide = false }) {
       <div className={`w-full ${wide ? 'max-w-2xl' : 'max-w-lg'} max-h-[90vh] overflow-y-auto rounded-2xl bg-white/95 border border-sky-200 shadow-2xl shadow-sky-900/15`}>
         <div className="sticky top-0 flex items-center justify-between border-b border-sky-100 bg-gradient-to-r from-sky-50 via-white to-cyan-50 px-6 py-4 rounded-t-2xl">
           <h3 className="text-base font-semibold text-cryo-950">{title}</h3>
-          <button type="button" onClick={onClose} className="rounded-xl p-1.5 text-slate-400 hover:bg-sky-100 hover:text-cryo-700 transition">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close modal"
+            data-modal-close="true"
+            className="rounded-xl p-1.5 text-slate-400 hover:bg-sky-100 hover:text-cryo-700 transition"
+          >
             <X className="h-5 w-5" />
           </button>
         </div>

@@ -13,6 +13,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { getErrorMessage } from '../../api/client';
 import { Modal, PageLoader, StatusBadge, EmptyState, Badge, formatDateTime, formatMinutes, formatTime } from '../../components/Ui';
+import { downloadCsvFile } from '../../native/fileActions';
 
 const DISTINCT_COLORS = ['#0284c7', '#10b981', '#f59e0b', '#8b5cf6', '#f43f5e', '#06b6d4', '#ec4899', '#14b8a6'];
 const HOURS_COLORS = ['#0ea5e9', '#10b981', '#f59e0b', '#8b5cf6', '#ef4444', '#14b8a6', '#f97316', '#6366f1'];
@@ -91,14 +92,7 @@ function downloadSheetCsv(dept, date) {
     formatMinutes(r.activeMinutes),
     r.absentReason || '',
   ]);
-  const csv = [headers, ...rows].map((row) => row.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${dept.department.replace(/\s+/g, '_')}_Attendance_${date}.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
+  downloadCsvFile(`${dept.department.replace(/\s+/g, '_')}_Attendance_${date}.csv`, [headers, ...rows]);
 }
 
 export function AdminDashboardPage() {

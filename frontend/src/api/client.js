@@ -4,14 +4,14 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
 const TOKEN_KEY = 'cryohrm_token';
 
 export function getToken() {
-  return sessionStorage.getItem(TOKEN_KEY);
+  return localStorage.getItem(TOKEN_KEY);
 }
 
 export function setToken(token) {
   if (token) {
-    sessionStorage.setItem(TOKEN_KEY, token);
+    localStorage.setItem(TOKEN_KEY, token);
   } else {
-    sessionStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(TOKEN_KEY);
   }
 }
 
@@ -22,6 +22,7 @@ export function setUnauthorizedHandler(fn) {
 
 export const api = axios.create({
   baseURL: API_BASE_URL,
+  timeout: 60000, // Handles Render free-tier cold starts gracefully
   headers: { 'Content-Type': 'application/json' },
 });
 
@@ -46,6 +47,15 @@ api.interceptors.response.use(
 );
 
 export function getErrorMessage(err, fallback = 'Something went wrong.') {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return 'No internet connection. Please check your Wi-Fi or mobile data.';
+  }
+  if (err?.code === 'ECONNABORTED') {
+    return 'The server is waking up or taking too long to respond. Please try again in a moment.';
+  }
+  if (!err?.response) {
+    return 'Unable to reach the CryoHRM server. Please check your internet connection and try again.';
+  }
   const data = err.response?.data;
   if (data?.errors && typeof data.errors === 'object') {
     const first = Object.values(data.errors)[0];

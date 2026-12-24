@@ -19,6 +19,15 @@ frontend/dist/
 frontend/.vercel/
 *.log
 
+# Android / Capacitor local build artifacts & signing keys
+frontend/android/app/build/
+frontend/android/build/
+frontend/android/.gradle/
+frontend/android/local.properties
+frontend/android/app/src/main/assets/public/
+*.jks
+*.keystore
+
 # IDEs
 .idea/
 *.iws
