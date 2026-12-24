@@ -84,6 +84,8 @@ export const leaveApi = {
     }).then((r) => r.data),
   approve: (id, reviewNote) => api.post(`/leaves/${id}/approve`, { reviewNote }).then((r) => r.data),
   reject: (id, reviewNote) => api.post(`/leaves/${id}/reject`, { reviewNote }).then((r) => r.data),
+  updateEmployeeQuota: (employeeId, payload) =>
+    api.put(`/leaves/employee-quota/${encodeURIComponent(employeeId)}`, payload).then((r) => r.data),
   allocateBalance: (payload) => api.post('/leaves/balances', payload).then((r) => r.data),
 };
 

@@ -98,6 +98,11 @@ public class SecurityConfig {
                                 "/api/leaves/*/reject"
                         ).hasAnyRole("HR_ADMIN", "DEPARTMENT_HEAD")
 
+                        // Granted leave quota updates allowed for Manager & Department Head (controller scopes to department)
+                        .requestMatchers(HttpMethod.PUT,
+                                "/api/leaves/employee-quota/**"
+                        ).hasAnyRole("HR_ADMIN", "DEPARTMENT_HEAD")
+
                         // HR_ADMIN (Manager) only modules & mutations
                         .requestMatchers(
                                 "/api/departments/**",

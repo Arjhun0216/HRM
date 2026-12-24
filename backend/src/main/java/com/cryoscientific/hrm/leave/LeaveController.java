@@ -11,6 +11,7 @@ import com.cryoscientific.hrm.department.DepartmentService;
 import com.cryoscientific.hrm.employee.Employee;
 import com.cryoscientific.hrm.employee.EmployeeRepository;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
@@ -45,6 +46,12 @@ public class LeaveController {
     ) {}
 
     public record ReviewRequest(String reviewNote) {}
+
+    public record UpdateLeaveQuotaRequest(
+            @DecimalMin("0.0") Double casualMonthlyQuota,
+            @DecimalMin("0.0") Double sickYearlyQuota,
+            @DecimalMin("0.0") Double wfhWeeklyQuota
+    ) {}
 
     // --- Employee self-service (/api/me/**) ---
 
@@ -179,6 +186,48 @@ public class LeaveController {
             reqs = reqs.stream().filter(lr -> !ex.equals(lr.getId())).toList();
         }
         Map<String, Object> summary = LeavePolicy.computeSummary(emp, reqs, ref);
+        summary.put("employeeId", emp.getEmployeeId());
+        summary.put("fullName", emp.getFullName());
+        return summary;
+    }
+
+    @PutMapping("/api/leaves/employee-quota/{employeeId}")
+    public Map<String, Object> updateEmployeeQuota(@PathVariable String employeeId,
+                                                   @Valid @RequestBody UpdateLeaveQuotaRequest req,
+                                                   @AuthenticationPrincipal UserPrincipal actor) {
+        String empId = employeeId.trim().toUpperCase(Locale.ROOT);
+        Employee emp = employeeRepository.findByEmployeeId(empId)
+                .orElseThrow(() -> ApiException.notFound("Employee not found: " + empId));
+
+        if (actor == null || actor.role() != Role.HR_ADMIN) {
+            boolean isSelf = actor != null
+                    && actor.employeeId() != null
+                    && !actor.employeeId().isBlank()
+                    && actor.employeeId().equalsIgnoreCase(empId);
+            if (isSelf || isTeamLeadEmployee(empId)) {
+                throw ApiException.forbidden("Only the Admin can modify granted leave quotas for Team Leaders.");
+            }
+            Optional<Set<String>> scoped = departmentService.resolveScopedDepartmentIds(actor);
+            if (scoped.isPresent() && (emp.getDepartmentId() == null || !scoped.get().contains(emp.getDepartmentId()))) {
+                throw ApiException.forbidden("You can only modify granted leaves for members of your department.");
+            }
+        }
+
+        emp.setCasualMonthlyQuota(req.casualMonthlyQuota());
+        emp.setSickYearlyQuota(req.sickYearlyQuota());
+        emp.setWfhWeeklyQuota(req.wfhWeeklyQuota());
+        emp.setUpdatedAt(Instant.now());
+        employeeRepository.save(emp);
+
+        Map<String, Object> auditDetails = new LinkedHashMap<>();
+        auditDetails.put("employeeId", empId);
+        auditDetails.put("casualMonthlyQuota", req.casualMonthlyQuota());
+        auditDetails.put("sickYearlyQuota", req.sickYearlyQuota());
+        auditDetails.put("wfhWeeklyQuota", req.wfhWeeklyQuota());
+        auditService.record(actor, "LEAVE_QUOTA_UPDATED", "employees", empId, auditDetails);
+
+        List<LeaveRequest> reqs = leaveRequestRepository.findByInternalEmployeeIdOrderByCreatedAtDesc(empId);
+        Map<String, Object> summary = LeavePolicy.computeSummary(emp, reqs, LocalDate.now());
         summary.put("employeeId", emp.getEmployeeId());
         summary.put("fullName", emp.getFullName());
         return summary;

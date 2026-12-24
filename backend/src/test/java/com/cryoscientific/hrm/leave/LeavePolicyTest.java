@@ -75,4 +75,25 @@ class LeavePolicyTest {
         assertThat(findBalance(summary, "WFH").get("eligible")).isEqualTo(false);
         assertThat(findBalance(summary, "WFH").get("available")).isEqualTo(0.0);
     }
+
+    @Test
+    void customEmployeeQuotasOverridePolicyDefaults() {
+        Employee emp = Employee.builder()
+                .employeeId("EEE-099")
+                .employmentType(EmploymentType.INTERN)
+                .designation("Intern")
+                .casualMonthlyQuota(4.0)
+                .sickYearlyQuota(14.0)
+                .wfhWeeklyQuota(1.0)
+                .build();
+
+        Map<String, Object> summary = LeavePolicy.computeSummary(emp, List.of(), LocalDate.of(2026, 12, 21));
+        assertThat(summary.get("wfhEligible")).isEqualTo(true);
+        assertThat(findBalance(summary, "CASUAL").get("allocated")).isEqualTo(4.0);
+        assertThat(findBalance(summary, "CASUAL").get("custom")).isEqualTo(true);
+        assertThat(findBalance(summary, "SICK").get("allocated")).isEqualTo(14.0);
+        assertThat(findBalance(summary, "SICK").get("custom")).isEqualTo(true);
+        assertThat(findBalance(summary, "WFH").get("allocated")).isEqualTo(1.0);
+        assertThat(findBalance(summary, "WFH").get("custom")).isEqualTo(true);
+    }
 }

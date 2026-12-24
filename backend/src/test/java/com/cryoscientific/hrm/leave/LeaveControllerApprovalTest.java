@@ -89,6 +89,11 @@ class LeaveControllerApprovalTest {
         EmployeeRepository empRepo = proxy(EmployeeRepository.class, (p, m, a) -> switch (m.getName()) {
             case "findByEmployeeId" -> Optional.ofNullable(empStore.get((String) a[0]));
             case "findAll" -> new ArrayList<>(empStore.values());
+            case "save" -> {
+                Employee e = (Employee) a[0];
+                empStore.put(e.getEmployeeId(), e);
+                yield e;
+            }
             default -> null;
         });
 
@@ -187,5 +192,25 @@ class LeaveControllerApprovalTest {
         assertEquals(LeaveRequest.Status.APPROVED, saved.getStatus());
         assertEquals("hr@cryo.com", saved.getReviewedByEmail());
         assertEquals(1, savedAttendance.size());
+    }
+
+    @Test
+    void teamLeadCanUpdateGrantedLeavesForOwnDepartmentMemberOnly() {
+        UserPrincipal tl = new UserPrincipal("u-tl", "tl1", "tl@cryo.com", Role.DEPARTMENT_HEAD, "TL-01");
+        UserPrincipal admin = new UserPrincipal("u-admin", "hr", "hr@cryo.com", Role.HR_ADMIN, null);
+
+        var updated = controller.updateEmployeeQuota("EMP-01",
+                new LeaveController.UpdateLeaveQuotaRequest(4.0, 12.0, 1.0), tl);
+        assertEquals(4.0, empStore.get("EMP-01").getCasualMonthlyQuota());
+        assertEquals(12.0, empStore.get("EMP-01").getSickYearlyQuota());
+        assertEquals(1.0, empStore.get("EMP-01").getWfhWeeklyQuota());
+        assertNotNull(updated.get("customQuotas"));
+
+        ApiException selfEx = assertThrows(ApiException.class, () ->
+                controller.updateEmployeeQuota("TL-01", new LeaveController.UpdateLeaveQuotaRequest(5.0, null, null), tl));
+        assertEquals(HttpStatus.FORBIDDEN, selfEx.getStatus());
+
+        controller.updateEmployeeQuota("TL-01", new LeaveController.UpdateLeaveQuotaRequest(3.0, null, null), admin);
+        assertEquals(3.0, empStore.get("TL-01").getCasualMonthlyQuota());
     }
 }

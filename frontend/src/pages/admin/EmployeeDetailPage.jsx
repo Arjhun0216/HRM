@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Printer, Download, Clock, Coffee, UserCheck, Building2 } from 'lucide-react';
+import { ArrowLeft, Printer, Download, Clock, Coffee, UserCheck, Building2, Edit3 } from 'lucide-react';
 import {
   ResponsiveContainer, PieChart, Pie, Cell, Tooltip, Legend,
   BarChart, Bar, XAxis, YAxis, CartesianGrid,
 } from 'recharts';
 import { reportApi, leaveApi } from '../../api/services';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { getErrorMessage } from '../../api/client';
-import { PageLoader, StatCard, StatusBadge, Badge, EmptyState, formatMinutes } from '../../components/Ui';
+import { Modal, PageLoader, StatCard, StatusBadge, Badge, EmptyState, formatMinutes } from '../../components/Ui';
 import { ReportHeader, COMPANY_NAME, COMPANY_ADDRESS } from '../../components/ReportHeader';
 
 function defaultRange() {
@@ -55,8 +56,44 @@ export function EmployeeDetailPage() {
   const [to, setTo] = useState(initial.to);
   const [report, setReport] = useState(null);
   const [leaveSummary, setLeaveSummary] = useState(null);
+  const [quotaOpen, setQuotaOpen] = useState(false);
+  const [quotaForm, setQuotaForm] = useState({ casualMonthlyQuota: '', sickYearlyQuota: '', wfhWeeklyQuota: '' });
+  const [savingQuota, setSavingQuota] = useState(false);
   const [loading, setLoading] = useState(true);
+  const { user, isManager, isDeptHead } = useAuth();
   const { showToast } = useToast();
+
+  function openQuotaModal() {
+    const cq = leaveSummary?.customQuotas || {};
+    setQuotaForm({
+      casualMonthlyQuota: cq.casualMonthlyQuota ?? '',
+      sickYearlyQuota: cq.sickYearlyQuota ?? '',
+      wfhWeeklyQuota: cq.wfhWeeklyQuota ?? '',
+    });
+    setQuotaOpen(true);
+  }
+
+  async function handleSaveQuota(e) {
+    e.preventDefault();
+    setSavingQuota(true);
+    try {
+      const parseOpt = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
+      const updated = await leaveApi.updateEmployeeQuota(employeeId, {
+        casualMonthlyQuota: parseOpt(quotaForm.casualMonthlyQuota),
+        sickYearlyQuota: parseOpt(quotaForm.sickYearlyQuota),
+        wfhWeeklyQuota: parseOpt(quotaForm.wfhWeeklyQuota),
+      });
+      setLeaveSummary(updated);
+      setQuotaOpen(false);
+      showToast('Granted leave quota updated.', 'success');
+    } catch (err) {
+      showToast(getErrorMessage(err, 'Could not update granted leaves.'), 'error');
+    } finally {
+      setSavingQuota(false);
+    }
+  }
+
+  const canEditQuota = isManager || (isDeptHead && user?.employeeId?.toUpperCase() !== employeeId?.toUpperCase());
 
   async function load() {
     setLoading(true);
@@ -150,22 +187,34 @@ export function EmployeeDetailPage() {
       {/* Available Leave Slots (hidden when downloading/printing PDF report) */}
       {leaveSummary?.balances?.length > 0 && (
         <div className="no-print space-y-2.5">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-cryo-950">
               Available Leave Slots ({leaveSummary.leaveYearLabel})
             </h2>
-            <span className="text-xs text-slate-500">
-              {leaveSummary.leaveYearStart} to {leaveSummary.leaveYearEnd} · {leaveSummary.employeeCategory === 'TRAINEE_INTERN' ? 'Trainee / Intern' : 'Full-Time'}
-            </span>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-xs text-slate-500">
+                {leaveSummary.leaveYearStart} to {leaveSummary.leaveYearEnd} · {leaveSummary.employeeCategory === 'TRAINEE_INTERN' ? 'Trainee / Intern' : 'Full-Time'}
+              </span>
+              {canEditQuota && (
+                <button type="button" onClick={openQuotaModal} className="btn-secondary text-xs px-3 py-1.5">
+                  <Edit3 className="h-3.5 w-3.5" /> Edit Granted Leaves
+                </button>
+              )}
+            </div>
           </div>
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {leaveSummary.balances.map((b) => (
               <div key={b.leaveType} className={`card p-4 border-t-4 ${b.eligible ? 'border-t-sky-500' : 'border-t-slate-300'}`}>
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-xs font-bold uppercase tracking-wider text-cryo-900">{b.label}</p>
-                  <Badge tone={b.eligible ? 'blue' : 'slate'}>{b.leaveType}</Badge>
+                  <div className="flex items-center gap-1">
+                    {b.custom && <Badge tone="amber">Custom</Badge>}
+                    <Badge tone={b.eligible ? 'blue' : 'slate'}>{b.leaveType}</Badge>
+                  </div>
                 </div>
-                {b.eligible ? (
+                {b.leaveType === 'OD' ? (
+                  <p className="mt-2 text-sm font-semibold text-cyan-800">Counted as Present</p>
+                ) : b.eligible ? (
                   <>
                     <p className="mt-1.5 text-xl font-bold text-cryo-950">
                       {b.available} <span className="text-xs font-normal text-slate-500">/ {b.allocated} left</span>
@@ -277,6 +326,66 @@ export function EmployeeDetailPage() {
           </div>
         </div>
       </div>
+
+      {/* Edit Granted Leaves Modal (Admin & Team Lead) */}
+      <Modal open={quotaOpen} onClose={() => setQuotaOpen(false)} title={`Edit Granted Leaves — ${emp.fullName}`}>
+        <form onSubmit={handleSaveQuota} className="space-y-4">
+          <p className="text-xs text-slate-500">
+            Customize the granted leave quota for <strong>{emp.fullName}</strong> ({emp.employeeId}). Leave a field blank to use the company default policy.
+          </p>
+          <div>
+            <label className="block text-sm font-medium text-cryo-900 mb-1">Casual Leave (per month)</label>
+            <input
+              type="number"
+              min="0"
+              step="0.5"
+              className="input"
+              placeholder="Default: 2"
+              value={quotaForm.casualMonthlyQuota}
+              onChange={(e) => setQuotaForm({ ...quotaForm, casualMonthlyQuota: e.target.value })}
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-cryo-900 mb-1">Sick Leave (per year, Mar–Feb)</label>
+            <input
+              type="number"
+              min="0"
+              step="0.5"
+              className="input"
+              placeholder="Default: 10"
+              value={quotaForm.sickYearlyQuota}
+              onChange={(e) => setQuotaForm({ ...quotaForm, sickYearlyQuota: e.target.value })}
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-cryo-900 mb-1">Work From Home (per week, Mon–Sun)</label>
+            <input
+              type="number"
+              min="0"
+              step="0.5"
+              className="input"
+              placeholder={leaveSummary?.employeeCategory === 'TRAINEE_INTERN' ? 'Default: 0 (Trainee / Intern)' : 'Default: 2'}
+              value={quotaForm.wfhWeeklyQuota}
+              onChange={(e) => setQuotaForm({ ...quotaForm, wfhWeeklyQuota: e.target.value })}
+            />
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setQuotaForm({ casualMonthlyQuota: '', sickYearlyQuota: '', wfhWeeklyQuota: '' })}
+              className="text-xs font-medium text-sky-700 hover:underline"
+            >
+              Reset all to defaults
+            </button>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setQuotaOpen(false)} className="btn-secondary">Cancel</button>
+              <button type="submit" disabled={savingQuota} className="btn-primary">
+                {savingQuota ? 'Saving...' : 'Save Granted Leaves'}
+              </button>
+            </div>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

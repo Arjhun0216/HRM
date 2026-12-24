@@ -83,7 +83,10 @@ export function EmployeeLeavesPage() {
               <div key={b.leaveType} className={`card-hover p-5 border-t-4 ${b.eligible ? 'border-t-sky-500' : 'border-t-slate-300'}`}>
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-xs font-bold uppercase tracking-wider text-cryo-900">{b.label}</p>
-                  <Badge tone={b.eligible ? 'blue' : 'slate'}>{b.leaveType}</Badge>
+                  <div className="flex items-center gap-1.5">
+                    {b.custom && <Badge tone="amber">Custom</Badge>}
+                    <Badge tone={b.eligible ? 'blue' : 'slate'}>{b.leaveType}</Badge>
+                  </div>
                 </div>
                 {b.leaveType === 'OD' ? (
                   <p className="mt-2 text-sm font-semibold text-cyan-800">Counted as Present</p>

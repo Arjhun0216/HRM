@@ -94,13 +94,31 @@ public final class LeavePolicy {
             }
         }
 
-        double wfhAllocated = trainee ? 0.0 : WFH_WEEKLY_LIMIT_FULL_TIME;
+        double defaultCasual = CASUAL_MONTHLY_LIMIT;
+        double defaultSick = SICK_YEARLY_LIMIT;
+        double defaultWfh = trainee ? 0.0 : WFH_WEEKLY_LIMIT_FULL_TIME;
+
+        boolean hasCustomCasual = emp != null && emp.getCasualMonthlyQuota() != null;
+        boolean hasCustomSick = emp != null && emp.getSickYearlyQuota() != null;
+        boolean hasCustomWfh = emp != null && emp.getWfhWeeklyQuota() != null;
+
+        double casualAllocated = hasCustomCasual ? Math.max(0.0, emp.getCasualMonthlyQuota()) : defaultCasual;
+        double sickAllocated = hasCustomSick ? Math.max(0.0, emp.getSickYearlyQuota()) : defaultSick;
+        double wfhAllocated = hasCustomWfh ? Math.max(0.0, emp.getWfhWeeklyQuota()) : defaultWfh;
+        boolean wfhEligible = hasCustomWfh ? wfhAllocated > 0.0 : !trainee;
 
         List<Map<String, Object>> balances = new ArrayList<>();
-        balances.add(balanceRow("CASUAL", "Casual Leave", "Monthly (" + monthLabel + ")", CASUAL_MONTHLY_LIMIT, casualUsed, casualPending, true));
-        balances.add(balanceRow("SICK", "Sick Leave", "Yearly (Mar–Feb)", SICK_YEARLY_LIMIT, sickUsed, sickPending, true));
-        balances.add(balanceRow("WFH", "Work From Home", trainee ? "Not eligible for Trainee/Intern" : "Weekly (Mon–Sun)", wfhAllocated, wfhUsed, wfhPending, !trainee));
-        balances.add(balanceRow("OD", "On Duty (OD)", "Counted as Present (no limit)", 0, 0, 0, true));
+        balances.add(balanceRow("CASUAL", "Casual Leave", "Monthly (" + monthLabel + ")", casualAllocated, defaultCasual, hasCustomCasual, casualUsed, casualPending, true));
+        balances.add(balanceRow("SICK", "Sick Leave", "Yearly (Mar–Feb)", sickAllocated, defaultSick, hasCustomSick, sickUsed, sickPending, true));
+        balances.add(balanceRow("WFH", "Work From Home",
+                wfhEligible ? "Weekly (Mon–Sun)" : (hasCustomWfh ? "Disabled (0 / week)" : "Not eligible for Trainee/Intern"),
+                wfhAllocated, defaultWfh, hasCustomWfh, wfhUsed, wfhPending, wfhEligible));
+        balances.add(balanceRow("OD", "On Duty (OD)", "Counted as Present (no limit)", 0, 0, false, 0, 0, true));
+
+        Map<String, Object> customQuotas = new LinkedHashMap<>();
+        customQuotas.put("casualMonthlyQuota", hasCustomCasual ? casualAllocated : null);
+        customQuotas.put("sickYearlyQuota", hasCustomSick ? sickAllocated : null);
+        customQuotas.put("wfhWeeklyQuota", hasCustomWfh ? wfhAllocated : null);
 
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("leaveYearLabel", leaveYearLabel(refDate));
@@ -112,19 +130,23 @@ public final class LeavePolicy {
         res.put("weekStart", wkStart.toString());
         res.put("weekEnd", wkEnd.toString());
         res.put("employeeCategory", trainee ? "TRAINEE_INTERN" : "FULL_TIME");
-        res.put("wfhEligible", !trainee);
+        res.put("wfhEligible", wfhEligible);
+        res.put("customQuotas", customQuotas);
         res.put("balances", balances);
         return res;
     }
 
     private static Map<String, Object> balanceRow(String type, String label, String cycle,
-                                                  double allocated, double used, double pending, boolean eligible) {
+                                                  double allocated, double defaultAllocated, boolean custom,
+                                                  double used, double pending, boolean eligible) {
         double available = eligible ? Math.max(0, allocated - used - pending) : 0;
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("leaveType", type);
         m.put("label", label);
         m.put("cycle", cycle);
         m.put("allocated", allocated);
+        m.put("defaultAllocated", defaultAllocated);
+        m.put("custom", custom);
         m.put("used", used);
         m.put("pending", pending);
         m.put("available", available);

@@ -69,6 +69,11 @@ public class Employee {
     // Assigned shift ID (wired up in a later step)
     private String shiftId;
 
+    // Optional per-employee granted leave overrides (set by Admin or Team Lead; null = use company policy default)
+    private Double casualMonthlyQuota;
+    private Double sickYearlyQuota;
+    private Double wfhWeeklyQuota;
+
     private Instant createdAt;
 
     private Instant updatedAt;
