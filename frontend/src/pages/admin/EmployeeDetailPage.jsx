@@ -167,6 +167,7 @@ export function EmployeeDetailPage() {
         <InfoItem label="Phone" value={emp.phone} />
         <InfoItem label="Department" value={emp.departmentName} />
         <InfoItem label="Designation" value={emp.designation} />
+        <InfoItem label="Reporting Manager" value={emp.reportingManagerId || 'Not assigned'} />
         <InfoItem label="Employment Type" value={emp.employmentType === 'INTERN' ? 'Intern / Trainee' : 'Employee (Full Time)'} />
         <InfoItem label="Joining Date" value={emp.joiningDate} />
         <InfoItem label="Address" value={[emp.address?.street, emp.address?.city, emp.address?.state, emp.address?.postalCode].filter(Boolean).join(', ')} />

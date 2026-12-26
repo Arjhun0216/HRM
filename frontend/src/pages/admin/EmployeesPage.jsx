@@ -12,6 +12,7 @@ import { Modal, PageLoader, EmptyState, StatusBadge, Badge, formatDateTime } fro
 
 const EMPTY_EMP = {
   employeeId: '', fullName: '', email: '', phone: '', departmentId: '', designation: '',
+  reportingManagerId: '',
   employmentType: 'FULL_TIME',
   joiningDate: new Date().toISOString().slice(0, 10),
   machineUserRecordId: '',
@@ -26,7 +27,7 @@ function initials(name, fallbackId) {
 }
 
 export function EmployeesPage() {
-  const { isManager } = useAuth();
+  const { isHrAdmin, isManager } = useAuth();
   const [tab, setTab] = useState('directory');
   const [employees, setEmployees] = useState([]);
   const [departments, setDepartments] = useState([]);
@@ -58,7 +59,7 @@ export function EmployeesPage() {
       ]);
       setEmployees(emps);
       setDepartments(depts);
-      if (isManager) {
+      if (isHrAdmin) {
         const [accts, devUsers, devs] = await Promise.all([
           authApi.listUsers(),
           biometricApi.listDeviceUsers(),
@@ -78,6 +79,7 @@ export function EmployeesPage() {
   useEffect(() => { load(); }, [deptFilter]);
 
   const deptMap = Object.fromEntries(departments.map((d) => [d.id, d.name]));
+  const empNameMap = Object.fromEntries(employees.map((e) => [e.employeeId, e.fullName]));
   const userByEmpId = Object.fromEntries(users.filter((u) => u.employeeId).map((u) => [u.employeeId, u]));
   const machineUserByEmpId = Object.fromEntries(
     deviceUsers.filter((du) => du.internalEmployeeId).map((du) => [du.internalEmployeeId, du])
@@ -93,7 +95,7 @@ export function EmployeesPage() {
     setEditingId(null);
     setImportDeviceUser(null);
     setForm({ ...EMPTY_EMP, departmentId: departments[0]?.id || '', machineUserRecordId: '' });
-    if (isManager) {
+    if (isHrAdmin) {
       biometricApi.listDeviceUsers().then(setDeviceUsers).catch(() => {});
     }
     setModalOpen(true);
@@ -120,6 +122,7 @@ export function EmployeesPage() {
     setForm({
       employeeId: e.employeeId || '', fullName: e.fullName || '', email: e.email || '',
       phone: e.phone || '', departmentId: e.departmentId || '', designation: e.designation || '',
+      reportingManagerId: e.reportingManagerId || '',
       employmentType: e.employmentType === 'INTERN' ? 'INTERN' : 'FULL_TIME',
       joiningDate: e.joiningDate || new Date().toISOString().slice(0, 10),
       machineUserRecordId: '',
@@ -153,6 +156,7 @@ export function EmployeesPage() {
     const payload = {
       employeeId: form.employeeId, fullName: form.fullName, email: form.email, phone: form.phone,
       departmentId: form.departmentId, designation: form.designation,
+      reportingManagerId: form.reportingManagerId || '',
       employmentType: form.employmentType || 'FULL_TIME',
       joiningDate: form.joiningDate || null,
       machineUserRecordId: form.machineUserRecordId || null,
@@ -291,12 +295,14 @@ export function EmployeesPage() {
         <div>
           <h1 className="text-2xl font-bold text-cryo-950">{isManager ? 'Employees' : 'My Team'}</h1>
           <p className="text-sm text-slate-500">
-            {isManager
+            {isHrAdmin
               ? 'Manage staff profiles, login roles, deletions, and all users registered on the office terminal.'
-              : 'View employees belonging to your assigned department.'}
+              : isManager
+                ? 'View all employees and departments across the organization.'
+                : 'View employees belonging to your assigned department.'}
           </p>
         </div>
-        {isManager && (
+        {isHrAdmin && (
           <button type="button" onClick={openCreate} className="btn-primary">
             <Plus className="h-4 w-4" /> Add Employee
           </button>
@@ -315,7 +321,7 @@ export function EmployeesPage() {
           <Users className="h-4 w-4" />
           Directory ({employees.length})
         </button>
-        {isManager && (
+        {isHrAdmin && (
           <button
             type="button"
             onClick={() => setTab('machine')}
@@ -361,8 +367,8 @@ export function EmployeesPage() {
                       <th className="px-5 py-3">Designation</th>
                       <th className="px-5 py-3">Type</th>
                       <th className="px-5 py-3">Status</th>
-                      {isManager && <th className="px-5 py-3">Login Account</th>}
-                      {isManager && <th className="px-5 py-3 text-right">Actions</th>}
+                      {isHrAdmin && <th className="px-5 py-3">Login Account</th>}
+                      {isHrAdmin && <th className="px-5 py-3 text-right">Actions</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-sky-100/70">
@@ -383,7 +389,7 @@ export function EmployeesPage() {
                             <p className="text-xs text-slate-500">{e.email}</p>
                           </td>
                           <td className="px-5 py-3">
-                        {isManager ? (
+                        {isHrAdmin ? (
                           <select
                             className={`rounded-xl border px-2.5 py-1 text-xs focus:border-sky-500 focus:outline-none ${
                               e.departmentId ? 'border-sky-200 bg-white text-slate-800' : 'border-amber-300 bg-amber-50 text-amber-900 font-medium'
@@ -398,14 +404,21 @@ export function EmployeesPage() {
                           <span className="text-xs font-medium text-cryo-800">{deptMap[e.departmentId] || '—'}</span>
                         )}
                       </td>
-                          <td className="px-5 py-3 text-slate-600">{e.designation}</td>
+                          <td className="px-5 py-3 text-slate-600">
+                            <span>{e.designation}</span>
+                            {e.reportingManagerId && (
+                              <span className="block text-[11px] text-sky-700">
+                                Mgr: {empNameMap[e.reportingManagerId] || e.reportingManagerId}
+                              </span>
+                            )}
+                          </td>
                           <td className="px-5 py-3">
                             <Badge tone={e.employmentType === 'INTERN' ? 'amber' : 'blue'}>
                               {e.employmentType === 'INTERN' ? 'Intern' : 'Employee'}
                             </Badge>
                           </td>
                           <td className="px-5 py-3"><StatusBadge value={e.employmentStatus} /></td>
-                          {isManager && (
+                          {isHrAdmin && (
                             <td className="px-5 py-3">
                               {acct ? (
                                 <div className="space-y-0.5">
@@ -420,7 +433,7 @@ export function EmployeesPage() {
                               )}
                             </td>
                           )}
-                          {isManager && (
+                          {isHrAdmin && (
                             <td className="px-5 py-3 text-right space-x-1 whitespace-nowrap">
                               <button type="button" title="Edit employee" onClick={() => openEdit(e)} className="rounded-xl p-2 text-slate-500 hover:bg-sky-100 hover:text-cryo-700 transition"><Pencil className="h-4 w-4" /></button>
                               <button type="button" title="Delete employee" onClick={() => setDeleteTarget(e)} className="rounded-xl p-2 text-slate-500 hover:bg-rose-50 hover:text-rose-700 transition"><Trash2 className="h-4 w-4" /></button>
@@ -581,7 +594,7 @@ export function EmployeesPage() {
             </div>
           )}
           <div className="grid sm:grid-cols-2 gap-4">
-            {isManager && !editingId && (
+            {isHrAdmin && !editingId && (
               <div className="sm:col-span-2">
                 <div className="flex items-center justify-between mb-1">
                   <label className="block text-sm font-medium text-cryo-900">
@@ -634,6 +647,17 @@ export function EmployeesPage() {
               </select></div>
             <div><label className="block text-sm font-medium text-slate-700 mb-1">Designation</label>
               <input className="input" placeholder="Staff" value={form.designation} onChange={(e) => setForm({ ...form, designation: e.target.value })} /></div>
+            <div><label className="block text-sm font-medium text-slate-700 mb-1">Manager <span className="text-xs text-slate-400 font-normal">(auto-granted view-all Manager access)</span></label>
+              <select className="input" value={form.reportingManagerId} onChange={(e) => setForm({ ...form, reportingManagerId: e.target.value })}>
+                <option value="">— Select Manager (optional) —</option>
+                {employees
+                  .filter((emp) => !editingId || emp.id !== editingId)
+                  .map((emp) => (
+                    <option key={emp.employeeId} value={emp.employeeId}>
+                      {emp.fullName} ({emp.employeeId})
+                    </option>
+                  ))}
+              </select></div>
             <div><label className="block text-sm font-medium text-slate-700 mb-1">Employment Type</label>
               <select className="input" value={form.employmentType} onChange={(e) => setForm({ ...form, employmentType: e.target.value })}>
                 <option value="FULL_TIME">Employee (Full Time)</option>
@@ -677,8 +701,9 @@ export function EmployeesPage() {
           <div><label className="block text-sm font-medium text-slate-700 mb-1">Role</label>
             <select className="input" value={acctForm.role} onChange={(e) => setAcctForm({ ...acctForm, role: e.target.value })}>
               <option value="EMPLOYEE">Employee</option>
-              <option value="DEPARTMENT_HEAD">Department Head</option>
-              <option value="HR_ADMIN">Manager (All Departments)</option>
+              <option value="DEPARTMENT_HEAD">Team Leader (Department Head)</option>
+              <option value="MANAGER">Manager (View All & Final Leave Approval)</option>
+              <option value="HR_ADMIN">HR Admin (Full Access)</option>
             </select></div>
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setAcctTarget(null)} className="btn-secondary">Cancel</button>

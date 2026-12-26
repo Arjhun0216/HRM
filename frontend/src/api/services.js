@@ -101,3 +101,12 @@ export const reportApi = {
   monthlyMatrix: (params) =>
     api.get('/reports/monthly-matrix', { params }).then((r) => r.data),
 };
+
+export const notificationApi = {
+  registerToken: (token, platform = 'android') =>
+    api.post('/me/push-token', { token, platform }).then((r) => r.data),
+  unregisterToken: (token) =>
+    api.delete('/me/push-token', { data: token ? { token } : undefined }),
+  status: () => api.get('/notifications/status').then((r) => r.data),
+  sendTest: (payload) => api.post('/notifications/test', payload).then((r) => r.data),
+};

@@ -8,7 +8,7 @@ import { getErrorMessage } from '../../api/client';
 import { Modal, PageLoader, EmptyState, StatusBadge, Badge } from '../../components/Ui';
 
 export function DepartmentsPage() {
-  const { isManager } = useAuth();
+  const { isHrAdmin, isManager } = useAuth();
   const [items, setItems] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -92,7 +92,7 @@ export function DepartmentsPage() {
               : 'Details of the department assigned under your leadership.'}
           </p>
         </div>
-        {isManager && (
+        {isHrAdmin && (
           <button type="button" onClick={openCreate} className="btn-primary">
             <Plus className="h-4 w-4" /> Add Department
           </button>
@@ -111,7 +111,7 @@ export function DepartmentsPage() {
                   <th className="px-5 py-3.5">Department Head / Lead</th>
                   <th className="px-5 py-3.5">Members</th>
                   <th className="px-5 py-3.5">Status</th>
-                  {isManager && <th className="px-5 py-3.5 text-right">Actions</th>}
+                  {isHrAdmin && <th className="px-5 py-3.5 text-right">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-sky-100/80">
@@ -143,7 +143,7 @@ export function DepartmentsPage() {
                       </span>
                     </td>
                     <td className="px-5 py-3.5"><StatusBadge value={d.active ? 'ACTIVE' : 'INACTIVE'} /></td>
-                    {isManager && (
+                    {isHrAdmin && (
                       <td className="px-5 py-3.5 text-right space-x-2">
                         <button type="button" onClick={() => openEdit(d)} className="rounded-xl p-2 text-slate-500 hover:bg-sky-100 hover:text-cryo-700 transition"><Pencil className="h-4 w-4" /></button>
                         <button type="button" onClick={() => handleDelete(d)} className="rounded-xl p-2 text-slate-500 hover:bg-rose-50 hover:text-rose-700 transition"><Trash2 className="h-4 w-4" /></button>

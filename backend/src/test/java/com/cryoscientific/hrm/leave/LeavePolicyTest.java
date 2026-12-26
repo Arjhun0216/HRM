@@ -96,4 +96,27 @@ class LeavePolicyTest {
         assertThat(findBalance(summary, "WFH").get("allocated")).isEqualTo(1.0);
         assertThat(findBalance(summary, "WFH").get("custom")).isEqualTo(true);
     }
+
+    @Test
+    void halfDayAndPendingManagerCountProperlyInBalance() {
+        Employee emp = Employee.builder()
+                .employeeId("CSS-002")
+                .employmentType(EmploymentType.FULL_TIME)
+                .designation("Engineer")
+                .build();
+
+        List<LeaveRequest> reqs = List.of(
+                LeaveRequest.builder()
+                        .leaveType(LeaveRequest.LeaveType.CASUAL)
+                        .durationType(LeaveRequest.DurationType.HALF_DAY)
+                        .startDate(LocalDate.of(2026, 12, 10))
+                        .endDate(LocalDate.of(2026, 12, 10))
+                        .status(LeaveRequest.Status.PENDING_MANAGER)
+                        .build()
+        );
+
+        Map<String, Object> summary = LeavePolicy.computeSummary(emp, reqs, LocalDate.of(2026, 12, 26));
+        assertThat(findBalance(summary, "CASUAL").get("pending")).isEqualTo(0.5);
+        assertThat(findBalance(summary, "CASUAL").get("available")).isEqualTo(1.5);
+    }
 }

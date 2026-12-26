@@ -10,6 +10,7 @@ import com.cryoscientific.hrm.department.DepartmentRepository;
 import com.cryoscientific.hrm.department.DepartmentService;
 import com.cryoscientific.hrm.employee.Employee;
 import com.cryoscientific.hrm.employee.EmployeeRepository;
+import com.cryoscientific.hrm.notification.PushNotificationService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
@@ -37,12 +38,16 @@ public class LeaveController {
     private final DepartmentService departmentService;
     private final AttendanceService attendanceService;
     private final AuditService auditService;
+    private final PushNotificationService pushNotificationService;
 
     public record ApplyLeaveRequest(
             @NotNull LeaveRequest.LeaveType leaveType,
             @NotNull LocalDate startDate,
             @NotNull LocalDate endDate,
-            @NotBlank String reason
+            @NotBlank String reason,
+            LeaveRequest.DurationType durationType,
+            String halfDayStartTime,
+            String halfDayEndTime
     ) {}
 
     public record ReviewRequest(String reviewNote) {}
@@ -59,15 +64,38 @@ public class LeaveController {
     public ResponseEntity<LeaveRequest> apply(@AuthenticationPrincipal UserPrincipal principal,
                                               @Valid @RequestBody ApplyLeaveRequest req) {
         String empId = requireEmployeeId(principal);
-        if (req.endDate().isBefore(req.startDate())) {
-            throw ApiException.badRequest("End date cannot be before start date.");
+        LeaveRequest.DurationType durationType = req.durationType() != null
+                ? req.durationType()
+                : LeaveRequest.DurationType.FULL_DAY;
+        LocalDate effectiveStart = req.startDate();
+        LocalDate effectiveEnd = durationType == LeaveRequest.DurationType.HALF_DAY ? effectiveStart : req.endDate();
+        String halfStart = null;
+        String halfEnd = null;
+        double days;
+
+        if (durationType == LeaveRequest.DurationType.HALF_DAY) {
+            if (req.halfDayStartTime() == null || req.halfDayStartTime().isBlank()
+                    || req.halfDayEndTime() == null || req.halfDayEndTime().isBlank()) {
+                throw ApiException.badRequest("Please specify start and end time for a half-day leave.");
+            }
+            halfStart = req.halfDayStartTime().trim();
+            halfEnd = req.halfDayEndTime().trim();
+            if (halfEnd.compareTo(halfStart) <= 0) {
+                throw ApiException.badRequest("Half-day end time must be after start time.");
+            }
+            days = 0.5;
+        } else {
+            if (effectiveEnd.isBefore(effectiveStart)) {
+                throw ApiException.badRequest("End date cannot be before start date.");
+            }
+            days = ChronoUnit.DAYS.between(effectiveStart, effectiveEnd) + 1;
         }
+
         Employee emp = employeeRepository.findByEmployeeId(empId)
                 .orElseThrow(() -> ApiException.notFound("Employee profile not found: " + empId));
 
-        double days = ChronoUnit.DAYS.between(req.startDate(), req.endDate()) + 1;
         List<LeaveRequest> existing = leaveRequestRepository.findByInternalEmployeeIdOrderByCreatedAtDesc(empId);
-        Map<String, Object> summary = LeavePolicy.computeSummary(emp, existing, req.startDate());
+        Map<String, Object> summary = LeavePolicy.computeSummary(emp, existing, effectiveStart);
         boolean wfhEligible = Boolean.TRUE.equals(summary.get("wfhEligible"));
 
         if (req.leaveType() == LeaveRequest.LeaveType.WFH && !wfhEligible) {
@@ -98,21 +126,30 @@ public class LeaveController {
             }
         }
 
+        boolean requesterIsTeamLead = isTeamLeadEmployee(empId);
+        LeaveRequest.Status initialStatus = requesterIsTeamLead
+                ? LeaveRequest.Status.PENDING_MANAGER
+                : LeaveRequest.Status.PENDING;
+
         Instant now = Instant.now();
         LeaveRequest saved = leaveRequestRepository.save(LeaveRequest.builder()
                 .internalEmployeeId(empId)
                 .leaveType(req.leaveType())
-                .startDate(req.startDate())
-                .endDate(req.endDate())
+                .startDate(effectiveStart)
+                .endDate(effectiveEnd)
                 .totalDays(days)
+                .durationType(durationType)
+                .halfDayStartTime(halfStart)
+                .halfDayEndTime(halfEnd)
                 .reason(req.reason().trim())
-                .status(LeaveRequest.Status.PENDING)
+                .status(initialStatus)
                 .createdAt(now)
                 .updatedAt(now)
                 .build());
 
         auditService.record(principal, "LEAVE_APPLIED", "leave_requests", saved.getId(),
-                Map.of("leaveType", req.leaveType().name(), "days", days));
+                Map.of("leaveType", req.leaveType().name(), "days", days, "durationType", durationType.name()));
+        pushNotificationService.notifyNewLeaveRequest(emp, saved, requesterIsTeamLead);
         return ResponseEntity.status(HttpStatus.CREATED).body(saved);
     }
 
@@ -199,13 +236,15 @@ public class LeaveController {
         Employee emp = employeeRepository.findByEmployeeId(empId)
                 .orElseThrow(() -> ApiException.notFound("Employee not found: " + empId));
 
-        if (actor == null || actor.role() != Role.HR_ADMIN) {
+        boolean isManagerOrAdmin = actor != null && (actor.role() == Role.HR_ADMIN || actor.role() == Role.MANAGER);
+
+        if (!isManagerOrAdmin) {
             boolean isSelf = actor != null
                     && actor.employeeId() != null
                     && !actor.employeeId().isBlank()
                     && actor.employeeId().equalsIgnoreCase(empId);
             if (isSelf || isTeamLeadEmployee(empId)) {
-                throw ApiException.forbidden("Only the Admin can modify granted leave quotas for Team Leaders.");
+                throw ApiException.forbidden("Only a Manager or Admin can modify granted leave quotas for Team Leaders.");
             }
             Optional<Set<String>> scoped = departmentService.resolveScopedDepartmentIds(actor);
             if (scoped.isPresent() && (emp.getDepartmentId() == null || !scoped.get().contains(emp.getDepartmentId()))) {
@@ -250,36 +289,76 @@ public class LeaveController {
     private LeaveRequest review(String id, LeaveRequest.Status decision, ReviewRequest req, UserPrincipal actor) {
         LeaveRequest lr = leaveRequestRepository.findById(id)
                 .orElseThrow(() -> ApiException.notFound("Leave request not found: " + id));
-        if (actor == null || actor.role() != Role.HR_ADMIN) {
+        boolean isManagerOrAdmin = actor != null && (actor.role() == Role.HR_ADMIN || actor.role() == Role.MANAGER);
+        boolean requesterIsTeamLead = isTeamLeadEmployee(lr.getInternalEmployeeId());
+        String note = (req != null && req.reviewNote() != null && !req.reviewNote().isBlank())
+                ? req.reviewNote().trim()
+                : null;
+        Instant now = Instant.now();
+
+        if (!isManagerOrAdmin) {
             boolean isSelf = actor != null
                     && actor.employeeId() != null
                     && !actor.employeeId().isBlank()
                     && actor.employeeId().equalsIgnoreCase(lr.getInternalEmployeeId());
-            if (isSelf || isTeamLeadEmployee(lr.getInternalEmployeeId())) {
-                throw ApiException.forbidden("Team Leader leave requests can only be approved or rejected by the Admin.");
+            if (isSelf || requesterIsTeamLead) {
+                throw ApiException.forbidden("Team Leader leave requests can only be approved or rejected by a Manager or Admin.");
             }
-        }
-        Optional<Set<String>> scoped = departmentService.resolveScopedDepartmentIds(actor);
-        if (scoped.isPresent()) {
-            String empDept = employeeRepository.findByEmployeeId(lr.getInternalEmployeeId())
-                    .map(Employee::getDepartmentId)
-                    .orElse(null);
-            if (empDept == null || !scoped.get().contains(empDept)) {
-                throw ApiException.forbidden("You can only review leave requests in your department.");
+            Optional<Set<String>> scoped = departmentService.resolveScopedDepartmentIds(actor);
+            if (scoped.isPresent()) {
+                String empDept = employeeRepository.findByEmployeeId(lr.getInternalEmployeeId())
+                        .map(Employee::getDepartmentId)
+                        .orElse(null);
+                if (empDept == null || !scoped.get().contains(empDept)) {
+                    throw ApiException.forbidden("You can only review leave requests in your department.");
+                }
             }
-        }
-        if (lr.getStatus() != LeaveRequest.Status.PENDING) {
-            throw ApiException.badRequest("Only PENDING leave requests can be reviewed.");
+            if (lr.getStatus() != LeaveRequest.Status.PENDING) {
+                throw ApiException.badRequest("Team Leader can only review requests awaiting Step 1 approval.");
+            }
+
+            if (decision == LeaveRequest.Status.APPROVED) {
+                // Step 1 complete -> advance to Manager / Admin final approval
+                lr.setStatus(LeaveRequest.Status.PENDING_MANAGER);
+                lr.setTeamLeadApprovedByEmail(actor.email());
+                lr.setTeamLeadApprovedAt(now);
+                lr.setTeamLeadNote(note);
+                lr.setReviewedByEmail(actor.email());
+                lr.setReviewedAt(now);
+                lr.setReviewNote(note);
+                lr.setUpdatedAt(now);
+                LeaveRequest saved = leaveRequestRepository.save(lr);
+
+                auditService.record(actor, "LEAVE_TL_APPROVED", "leave_requests", saved.getId(),
+                        Map.of("employeeId", lr.getInternalEmployeeId(), "days", lr.getTotalDays()));
+                Employee requester = employeeRepository.findByEmployeeId(saved.getInternalEmployeeId()).orElse(null);
+                pushNotificationService.notifyTeamLeadStepApproved(saved, requester, requesterIsTeamLead);
+                return saved;
+            }
+        } else {
+            if (lr.getStatus() != LeaveRequest.Status.PENDING && lr.getStatus() != LeaveRequest.Status.PENDING_MANAGER) {
+                throw ApiException.badRequest("Only PENDING or AWAITING MANAGER leave requests can be reviewed.");
+            }
         }
 
+        // Final decision (APPROVED by Manager/Admin, or REJECTED by Team Lead/Manager/Admin)
         lr.setStatus(decision);
+        if (isManagerOrAdmin && decision == LeaveRequest.Status.APPROVED) {
+            lr.setManagerApprovedByEmail(actor.email());
+            lr.setManagerApprovedAt(now);
+            lr.setManagerNote(note);
+        } else if (!isManagerOrAdmin && decision == LeaveRequest.Status.REJECTED) {
+            lr.setTeamLeadApprovedByEmail(actor.email());
+            lr.setTeamLeadApprovedAt(now);
+            lr.setTeamLeadNote(note);
+        }
         lr.setReviewedByEmail(actor.email());
-        lr.setReviewedAt(Instant.now());
-        lr.setReviewNote(req != null ? req.reviewNote() : null);
-        lr.setUpdatedAt(Instant.now());
+        lr.setReviewedAt(now);
+        lr.setReviewNote(note);
+        lr.setUpdatedAt(now);
         LeaveRequest saved = leaveRequestRepository.save(lr);
 
-        // Immediately sync daily attendance when an OD (On Duty) or leave request is approved
+        // Immediately sync daily attendance when an OD (On Duty) or leave request receives final approval
         if (decision == LeaveRequest.Status.APPROVED && saved.getStartDate() != null && saved.getEndDate() != null) {
             for (LocalDate d = saved.getStartDate(); !d.isAfter(saved.getEndDate()); d = d.plusDays(1)) {
                 attendanceService.processDateForEmployee(saved.getInternalEmployeeId(), d);
@@ -288,6 +367,7 @@ public class LeaveController {
 
         auditService.record(actor, "LEAVE_" + decision.name(), "leave_requests", saved.getId(),
                 Map.of("employeeId", lr.getInternalEmployeeId(), "days", lr.getTotalDays()));
+        pushNotificationService.notifyLeaveDecision(saved, requesterIsTeamLead);
         return saved;
     }
 

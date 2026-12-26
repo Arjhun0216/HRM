@@ -81,7 +81,7 @@ public class SecurityConfig {
                         // ZKTeco ADMS device endpoints use device verification inside IclockController
                         .requestMatchers("/iclock/**").permitAll()
 
-                        // Manager (HR_ADMIN) & Department Head read-scoped endpoints
+                        // Manager (HR_ADMIN / MANAGER) & Department Head read-scoped endpoints
                         .requestMatchers(HttpMethod.GET,
                                 "/api/departments/**",
                                 "/api/employees/**",
@@ -90,18 +90,23 @@ public class SecurityConfig {
                                 "/api/leaves/employee-summary/**",
                                 "/api/dashboard/hr/**",
                                 "/api/reports/**"
-                        ).hasAnyRole("HR_ADMIN", "DEPARTMENT_HEAD")
+                        ).hasAnyRole("HR_ADMIN", "MANAGER", "DEPARTMENT_HEAD")
 
-                        // Leave approvals allowed for Manager & Department Head (controller scopes to department)
+                        // Leave approvals allowed for Manager, HR_ADMIN & Department Head (2-step rules enforced in controller)
                         .requestMatchers(HttpMethod.POST,
                                 "/api/leaves/*/approve",
                                 "/api/leaves/*/reject"
-                        ).hasAnyRole("HR_ADMIN", "DEPARTMENT_HEAD")
+                        ).hasAnyRole("HR_ADMIN", "MANAGER", "DEPARTMENT_HEAD")
 
-                        // Granted leave quota updates allowed for Manager & Department Head (controller scopes to department)
+                        // Granted leave quota updates allowed for Manager, HR_ADMIN & Department Head (controller scopes to department)
                         .requestMatchers(HttpMethod.PUT,
                                 "/api/leaves/employee-quota/**"
-                        ).hasAnyRole("HR_ADMIN", "DEPARTMENT_HEAD")
+                        ).hasAnyRole("HR_ADMIN", "MANAGER", "DEPARTMENT_HEAD")
+
+                        // Attendance processing allowed for HR_ADMIN & MANAGER (manual override stays HR_ADMIN only)
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/attendance/process"
+                        ).hasAnyRole("HR_ADMIN", "MANAGER")
 
                         // HR_ADMIN (Manager) only modules & mutations
                         .requestMatchers(
@@ -113,7 +118,8 @@ public class SecurityConfig {
                                 "/api/leaves/**",
                                 "/api/attendance/**",
                                 "/api/audit-logs/**",
-                                "/api/dashboard/hr/**"
+                                "/api/dashboard/hr/**",
+                                "/api/notifications/**"
                         ).hasRole("HR_ADMIN")
 
                         // Authenticated user self-service endpoints

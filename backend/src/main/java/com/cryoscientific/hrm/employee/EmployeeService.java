@@ -63,6 +63,8 @@ public class EmployeeService {
             throw ApiException.conflict("Email already exists: " + email);
         }
 
+        String managerEmpId = normalizeAndValidateManager(request.reportingManagerId(), employeeId);
+
         Instant now = Instant.now();
         Employee employee = Employee.builder()
                 .employeeId(employeeId)
@@ -74,7 +76,7 @@ public class EmployeeService {
                 .designation((request.designation() == null || request.designation().isBlank()) ? "Staff" : request.designation().trim())
                 .joiningDate(request.joiningDate() != null ? request.joiningDate() : java.time.LocalDate.now())
                 .employmentType(request.employmentType() != null ? request.employmentType() : EmploymentType.FULL_TIME)
-                .reportingManagerId(request.reportingManagerId())
+                .reportingManagerId(managerEmpId)
                 .employmentStatus(request.employmentStatus() != null
                         ? request.employmentStatus()
                         : EmploymentStatus.ACTIVE)
@@ -86,6 +88,10 @@ public class EmployeeService {
                 .build();
 
         Employee saved = employeeRepository.save(employee);
+
+        if (managerEmpId != null) {
+            promoteToManager(managerEmpId);
+        }
 
         // Link selected available (unlinked) machine ID if provided and reconcile historical punches
         if (request.machineUserRecordId() != null && !request.machineUserRecordId().isBlank()) {
@@ -175,7 +181,11 @@ public class EmployeeService {
             existing.setEmploymentType(request.employmentType());
         }
         if (request.reportingManagerId() != null) {
-            existing.setReportingManagerId(request.reportingManagerId());
+            String managerEmpId = normalizeAndValidateManager(request.reportingManagerId(), nextEmployeeId);
+            existing.setReportingManagerId(managerEmpId);
+            if (managerEmpId != null) {
+                promoteToManager(managerEmpId);
+            }
         }
         if (request.employmentStatus() != null) {
             existing.setEmploymentStatus(request.employmentStatus());
@@ -247,6 +257,29 @@ public class EmployeeService {
     public Employee getOrThrow(String id) {
         return employeeRepository.findById(id)
                 .orElseThrow(() -> ApiException.notFound("Employee not found: " + id));
+    }
+
+    private String normalizeAndValidateManager(String rawManagerId, String selfEmployeeId) {
+        if (rawManagerId == null || rawManagerId.isBlank()) {
+            return null;
+        }
+        String managerId = rawManagerId.trim().toUpperCase(Locale.ROOT);
+        if (managerId.equals(selfEmployeeId)) {
+            throw ApiException.badRequest("An employee cannot be assigned as their own manager.");
+        }
+        if (!employeeRepository.existsByEmployeeId(managerId)) {
+            throw ApiException.badRequest("No employee found with Manager ID: " + managerId);
+        }
+        return managerId;
+    }
+
+    private void promoteToManager(String managerEmployeeId) {
+        userRepository.findByEmployeeId(managerEmployeeId).ifPresent(user -> {
+            if (user.getRole() == Role.EMPLOYEE) {
+                user.setRole(Role.MANAGER);
+                userRepository.save(user);
+            }
+        });
     }
 
     private BankDetails normalizeBankDetails(BankDetails raw) {

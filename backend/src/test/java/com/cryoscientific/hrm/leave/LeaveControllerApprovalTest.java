@@ -18,6 +18,8 @@ import com.cryoscientific.hrm.department.DepartmentService;
 import com.cryoscientific.hrm.employee.Employee;
 import com.cryoscientific.hrm.employee.EmployeeRepository;
 import com.cryoscientific.hrm.employee.EmploymentType;
+import com.cryoscientific.hrm.notification.DeviceTokenRepository;
+import com.cryoscientific.hrm.notification.PushNotificationService;
 import com.cryoscientific.hrm.shift.ShiftRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -103,6 +105,7 @@ class LeaveControllerApprovalTest {
         });
 
         DepartmentRepository deptRepo = proxy(DepartmentRepository.class, (p, m, a) -> switch (m.getName()) {
+            case "findById" -> Optional.ofNullable(deptStore.get((String) a[0]));
             case "existsByHeadEmployeeId" -> deptStore.values().stream().anyMatch(d -> a[0].equals(d.getHeadEmployeeId()));
             case "findByHeadEmployeeId" -> deptStore.values().stream().filter(d -> a[0].equals(d.getHeadEmployeeId())).toList();
             case "findAll" -> new ArrayList<>(deptStore.values());
@@ -130,7 +133,13 @@ class LeaveControllerApprovalTest {
         AttendanceService attendanceService = new AttendanceService(logRepo, dailyRepo, empRepo, shiftRepo, leaveRepo, auditService);
         ReflectionTestUtils.setField(attendanceService, "timezone", "Asia/Kolkata");
 
-        controller = new LeaveController(leaveRepo, empRepo, deptRepo, userRepo, departmentService, attendanceService, auditService);
+        DeviceTokenRepository tokenRepo = proxy(DeviceTokenRepository.class, (p, m, a) -> switch (m.getName()) {
+            case "findByRole", "findByRoleAndDepartmentId", "findByEmployeeId", "findByEmployeeIdIn", "findAll" -> List.of();
+            default -> null;
+        });
+        PushNotificationService pushService = new PushNotificationService(tokenRepo, deptRepo);
+
+        controller = new LeaveController(leaveRepo, empRepo, deptRepo, userRepo, departmentService, attendanceService, auditService, pushService);
     }
 
     @Test
@@ -138,12 +147,12 @@ class LeaveControllerApprovalTest {
         UserPrincipal tl = new UserPrincipal("u-tl", "tl1", "tl@cryo.com", Role.DEPARTMENT_HEAD, "TL-01");
         LocalDate day = LocalDate.of(2026, 12, 28);
         var resp = controller.apply(tl, new LeaveController.ApplyLeaveRequest(
-                LeaveRequest.LeaveType.CASUAL, day, day, "Personal work"));
+                LeaveRequest.LeaveType.CASUAL, day, day, "Personal work", null, null, null));
 
         assertEquals(HttpStatus.CREATED, resp.getStatusCode());
         assertNotNull(resp.getBody());
         assertEquals("TL-01", resp.getBody().getInternalEmployeeId());
-        assertEquals(LeaveRequest.Status.PENDING, resp.getBody().getStatus());
+        assertEquals(LeaveRequest.Status.PENDING_MANAGER, resp.getBody().getStatus());
     }
 
     @Test
@@ -171,14 +180,45 @@ class LeaveControllerApprovalTest {
     }
 
     @Test
-    void teamLeadCanStillApproveDepartmentEmployeeLeave() {
+    void twoStepApprovalTeamLeadThenManager() {
         UserPrincipal tl = new UserPrincipal("u-tl", "tl1", "tl@cryo.com", Role.DEPARTMENT_HEAD, "TL-01");
+        UserPrincipal mgr = new UserPrincipal("u-mgr", "mgr1", "mgr@cryo.com", Role.MANAGER, "MGR-01");
         leaveStore.put("lr-2", LeaveRequest.builder()
                 .id("lr-2").internalEmployeeId("EMP-01").status(LeaveRequest.Status.PENDING)
                 .startDate(LocalDate.of(2026, 12, 28)).endDate(LocalDate.of(2026, 12, 28)).totalDays(1).build());
 
-        LeaveRequest saved = controller.approve("lr-2", new LeaveController.ReviewRequest("Approved"), tl);
-        assertEquals(LeaveRequest.Status.APPROVED, saved.getStatus());
+        // Step 1: Team Leader approves -> moves to PENDING_MANAGER (not final APPROVED yet)
+        LeaveRequest afterStep1 = controller.approve("lr-2", new LeaveController.ReviewRequest("TL OK"), tl);
+        assertEquals(LeaveRequest.Status.PENDING_MANAGER, afterStep1.getStatus());
+        assertEquals("tl@cryo.com", afterStep1.getTeamLeadApprovedByEmail());
+
+        // Team Leader cannot approve Step 2
+        ApiException tlStep2 = assertThrows(ApiException.class, () ->
+                controller.approve("lr-2", new LeaveController.ReviewRequest("Again"), tl));
+        assertEquals(HttpStatus.BAD_REQUEST, tlStep2.getStatus());
+
+        // Step 2: Manager gives final approval -> APPROVED
+        LeaveRequest finalSaved = controller.approve("lr-2", new LeaveController.ReviewRequest("Mgr OK"), mgr);
+        assertEquals(LeaveRequest.Status.APPROVED, finalSaved.getStatus());
+        assertEquals("mgr@cryo.com", finalSaved.getManagerApprovedByEmail());
+        assertEquals(1, savedAttendance.size());
+    }
+
+    @Test
+    void employeeCanApplyHalfDayLeaveWithTiming() {
+        UserPrincipal emp = new UserPrincipal("u-emp", "emp1", "emp@cryo.com", Role.EMPLOYEE, "EMP-01");
+        LocalDate day = LocalDate.of(2026, 12, 29);
+        var resp = controller.apply(emp, new LeaveController.ApplyLeaveRequest(
+                LeaveRequest.LeaveType.CASUAL, day, day, "Clinic visit",
+                LeaveRequest.DurationType.HALF_DAY, "09:30", "13:30"));
+
+        assertEquals(HttpStatus.CREATED, resp.getStatusCode());
+        assertNotNull(resp.getBody());
+        assertEquals(0.5, resp.getBody().getTotalDays());
+        assertEquals(LeaveRequest.DurationType.HALF_DAY, resp.getBody().getDurationType());
+        assertEquals("09:30", resp.getBody().getHalfDayStartTime());
+        assertEquals("13:30", resp.getBody().getHalfDayEndTime());
+        assertEquals(LeaveRequest.Status.PENDING, resp.getBody().getStatus());
     }
 
     @Test

@@ -24,8 +24,16 @@ public class LeaveRequest {
         CASUAL, SICK, WFH, OD, EARNED, UNPAID
     }
 
+    public enum DurationType {
+        FULL_DAY, HALF_DAY
+    }
+
     public enum Status {
-        PENDING, APPROVED, REJECTED, CANCELLED
+        PENDING,          // Step 1: awaiting Team Leader approval
+        PENDING_MANAGER,  // Step 2: Team Leader approved (or Team Lead applied) -> awaiting Manager / HR Admin final approval
+        APPROVED,         // Final approved
+        REJECTED,
+        CANCELLED
     }
 
     @Id
@@ -36,11 +44,27 @@ public class LeaveRequest {
     private LocalDate startDate;
     private LocalDate endDate;
     private double totalDays;
+
+    @Builder.Default
+    private DurationType durationType = DurationType.FULL_DAY;
+    private String halfDayStartTime; // e.g., "09:30" (used when durationType == HALF_DAY)
+    private String halfDayEndTime;   // e.g., "13:30" (used when durationType == HALF_DAY)
+
     private String reason;
 
     @Builder.Default
     private Status status = Status.PENDING;
 
+    // Two-step approval trail
+    private String teamLeadApprovedByEmail;
+    private Instant teamLeadApprovedAt;
+    private String teamLeadNote;
+
+    private String managerApprovedByEmail;
+    private Instant managerApprovedAt;
+    private String managerNote;
+
+    // Final review metadata (kept for backwards compatibility)
     private String reviewedByEmail;
     private Instant reviewedAt;
     private String reviewNote;

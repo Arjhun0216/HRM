@@ -1,15 +1,19 @@
 package com.cryoscientific.hrm.biometric;
 
+import com.cryoscientific.hrm.attendance.AttendanceDaily;
+import com.cryoscientific.hrm.attendance.AttendanceDailyRepository;
 import com.cryoscientific.hrm.attendance.AttendanceService;
 import com.cryoscientific.hrm.audit.AuditService;
 import com.cryoscientific.hrm.auth.Role;
 import com.cryoscientific.hrm.auth.User;
 import com.cryoscientific.hrm.auth.UserRepository;
+import com.cryoscientific.hrm.department.DepartmentRepository;
 import com.cryoscientific.hrm.employee.Employee;
 import com.cryoscientific.hrm.employee.EmployeeRepository;
 import com.cryoscientific.hrm.employee.EmployeeService;
 import com.cryoscientific.hrm.employee.EmploymentStatus;
 import com.cryoscientific.hrm.employee.EmploymentType;
+import com.cryoscientific.hrm.notification.PushNotificationService;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -58,6 +62,9 @@ public class IclockController {
     private final PasswordEncoder passwordEncoder;
     private final AuditService auditService;
     private final AttendanceService attendanceService;
+    private final AttendanceDailyRepository attendanceDailyRepository;
+    private final DepartmentRepository departmentRepository;
+    private final PushNotificationService pushNotificationService;
     private final AdmsCommandQueue commandQueue;
     private final AdmsPayloadParser parser = new AdmsPayloadParser();
 
@@ -363,10 +370,26 @@ public class IclockController {
         }
 
         // Immediately mark/recalculate daily attendance for every employee who punched in this push!
+        LocalDate todayOrg = LocalDate.now(orgZone);
         for (String key : employeesToRecalc) {
             try {
                 String[] parts = key.split("\\|", 2);
-                attendanceService.processDateForEmployee(parts[0], LocalDate.parse(parts[1]));
+                String empId = parts[0];
+                LocalDate punchDate = LocalDate.parse(parts[1]);
+                attendanceService.processDateForEmployee(empId, punchDate);
+
+                // If today's check-in is AFTER allowed time (lateMinutes > 0 / HALF_DAY), push a one-time timeout alert
+                if (punchDate.equals(todayOrg)) {
+                    attendanceDailyRepository.findByInternalEmployeeIdAndDate(empId, punchDate).ifPresent(daily -> {
+                        if (daily.getFirstCheckIn() != null && daily.getLateMinutes() > 0) {
+                            String loginTimeStr = daily.getFirstCheckIn().atZone(orgZone)
+                                    .format(java.time.format.DateTimeFormatter.ofPattern("hh:mm a"));
+                            boolean isTl = departmentRepository.existsByHeadEmployeeId(empId);
+                            pushNotificationService.notifyLateLoginTimeout(
+                                    empId, punchDate.toString(), loginTimeStr, daily.getLateMinutes(), isTl);
+                        }
+                    });
+                }
             } catch (Exception ex) {
                 log.warn("[ADMS] Failed to recalculate daily attendance for {}: {}", key, ex.getMessage());
             }

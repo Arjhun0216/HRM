@@ -9,15 +9,11 @@ import { Modal, PageLoader, EmptyState, StatusBadge, Badge, formatMinutes, forma
 import { ReportHeader, COMPANY_NAME, COMPANY_ADDRESS } from '../../components/ReportHeader';
 import { downloadCsvFile, printReportPage } from '../../native/fileActions';
 
-function getMondayOfCurrentWeek() {
+function getTodayLocalStr() {
   const now = new Date();
-  const day = now.getDay(); // 0=Sun, 1=Mon, ...
-  const diff = day === 0 ? -6 : 1 - day;
-  const monday = new Date(now);
-  monday.setDate(now.getDate() + diff);
-  const y = monday.getFullYear();
-  const m = String(monday.getMonth() + 1).padStart(2, '0');
-  const d = String(monday.getDate()).padStart(2, '0');
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 }
 
@@ -54,10 +50,10 @@ function downloadCsv(filename, rows) {
 }
 
 export function AttendancePage() {
-  const { isManager } = useAuth();
-  const todayStr = new Date().toISOString().slice(0, 10);
-  // Default attendance sheet start date = this week's Monday
-  const [date, setDate] = useState(getMondayOfCurrentWeek());
+  const { isHrAdmin, isManager } = useAuth();
+  const todayStr = getTodayLocalStr();
+  // Default daily attendance sheet to today's local date
+  const [date, setDate] = useState(todayStr);
   const [month, setMonth] = useState(getCurrentMonthStr());
   const [rows, setRows] = useState([]);
   const [employees, setEmployees] = useState([]);
@@ -242,7 +238,7 @@ export function AttendancePage() {
                   <th className="px-5 py-3.5">Late (from 9:30 AM)</th>
                   <th className="px-5 py-3.5">Punches</th>
                   <th className="px-5 py-3.5">Status</th>
-                  {isManager && <th className="px-5 py-3.5 text-right no-print">Override</th>}
+                  {isHrAdmin && <th className="px-5 py-3.5 text-right no-print">Override</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-sky-100/80">
@@ -317,7 +313,7 @@ export function AttendancePage() {
                         <StatusBadge value={r.status} />
                         {r.manualOverride && <span className="ml-1.5 text-[10px] font-semibold text-slate-500">(edited)</span>}
                       </td>
-                      {isManager && (
+                      {isHrAdmin && (
                         <td className="px-5 py-3 text-right no-print">
                           <button type="button" onClick={() => { setOverrideTarget(r); setOverrideForm({ status: r.status, note: '' }); }}
                             className="btn-secondary text-xs px-2.5 py-1.5"><Edit3 className="h-3.5 w-3.5" /> Fix</button>

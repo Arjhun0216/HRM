@@ -27,6 +27,8 @@ frontend/android/local.properties
 frontend/android/app/src/main/assets/public/
 *.jks
 *.keystore
+google-services.json
+*firebase-adminsdk*.json
 
 # IDEs
 .idea/

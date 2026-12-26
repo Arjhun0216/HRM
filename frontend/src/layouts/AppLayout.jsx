@@ -12,7 +12,7 @@ import { Modal } from '../components/Ui';
 import { CryoLogo } from '../components/CryoLogo';
 import { isNativeAndroid } from '../native/capacitorInit';
 
-const MANAGER_NAV = [
+const HR_ADMIN_NAV = [
   { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/admin/employees', label: 'Employees', icon: Users },
   { to: '/admin/departments', label: 'Departments', icon: Building2 },
@@ -20,6 +20,14 @@ const MANAGER_NAV = [
   { to: '/admin/leaves', label: 'Leave Requests', icon: CalendarDays },
   { to: '/admin/biometric', label: 'Terminals & Users', icon: Fingerprint },
   { to: '/admin/machine-logs', label: 'Machine Logs', icon: Terminal },
+];
+
+const MANAGER_VIEW_NAV = [
+  { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true },
+  { to: '/admin/employees', label: 'All Employees', icon: Users },
+  { to: '/admin/departments', label: 'Departments', icon: Building2 },
+  { to: '/admin/attendance', label: 'Attendance', icon: Clock },
+  { to: '/admin/leaves', label: 'Leave Requests', icon: CalendarDays },
 ];
 
 const DEPT_HEAD_NAV = [
@@ -63,10 +71,10 @@ const EMP_BOTTOM_NAV = [
 ];
 
 export function AppLayout({ variant }) {
-  const { user, logout, isManager, isDeptHead } = useAuth();
+  const { user, logout, isHrAdmin, isManager, isDeptHead } = useAuth();
   const isAdmin = variant === 'admin';
   const isAndroidApp = isNativeAndroid();
-  const nav = !isAdmin ? EMP_NAV : isManager ? MANAGER_NAV : DEPT_HEAD_NAV;
+  const nav = !isAdmin ? EMP_NAV : isHrAdmin ? HR_ADMIN_NAV : isDeptHead ? DEPT_HEAD_NAV : MANAGER_VIEW_NAV;
   const bottomNav = !isAdmin ? EMP_BOTTOM_NAV : isManager ? MANAGER_BOTTOM_NAV : DEPT_HEAD_BOTTOM_NAV;
   const { showToast } = useToast();
   const [open, setOpen] = useState(false);
@@ -74,11 +82,13 @@ export function AppLayout({ variant }) {
   const [pw, setPw] = useState({ currentPassword: '', newPassword: '' });
   const [savingPw, setSavingPw] = useState(false);
 
-  const portalLabel = isManager
-    ? (isAndroidApp ? 'Manager' : 'Manager · All Departments')
-    : isDeptHead
-      ? 'Team Leader'
-      : (isAndroidApp ? 'Employee' : 'Employee Portal');
+  const portalLabel = user?.role === 'HR_ADMIN'
+    ? (isAndroidApp ? 'HR Admin' : 'HR Admin · All Departments')
+    : user?.role === 'MANAGER'
+      ? (isAndroidApp ? 'Manager' : 'Manager · All Departments')
+      : isDeptHead
+        ? 'Team Leader'
+        : (isAndroidApp ? 'Employee' : 'Employee Portal');
 
   async function handlePwSubmit(e) {
     e.preventDefault();

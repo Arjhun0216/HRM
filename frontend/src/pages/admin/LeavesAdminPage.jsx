@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CalendarDays, Check, X, Info, Plus, ShieldCheck } from 'lucide-react';
+import { CalendarDays, Check, X, Info, Plus, ShieldCheck, Clock } from 'lucide-react';
 import { departmentApi, employeeApi, leaveApi } from '../../api/services';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -52,7 +52,6 @@ export function LeavesAdminPage() {
     setLoadingBalance(true);
     setBalanceView({ request: req, data: null });
     try {
-      // Exclude the currently inspected request so approver sees available leave BEFORE approving it
       const data = await leaveApi.employeeSummary(req.internalEmployeeId, req.startDate, req.id);
       setBalanceView({ request: req, data });
     } catch (err) {
@@ -63,12 +62,17 @@ export function LeavesAdminPage() {
     }
   }
 
-  async function decide(id, approve) {
+  async function decide(id, approve, isStep1) {
     const note = window.prompt(approve ? 'Optional approval note:' : 'Reason for rejection:') ?? '';
     try {
       if (approve) await leaveApi.approve(id, note);
       else await leaveApi.reject(id, note);
-      showToast(`Leave ${approve ? 'approved' : 'rejected'}.`, 'success');
+      showToast(
+        approve
+          ? (isStep1 ? 'Step 1 approved — sent to Manager for final approval.' : 'Leave finally approved.')
+          : 'Leave rejected.',
+        'success',
+      );
       load();
     } catch (err) {
       showToast(getErrorMessage(err), 'error');
@@ -80,17 +84,20 @@ export function LeavesAdminPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-cryo-950">Leave Requests</h1>
-          <p className="text-sm text-slate-500">Click any leave type badge to inspect available balance (Casual: 2/month · Sick: 10/year · WFH: 2/week).</p>
+          <p className="text-sm text-slate-500">
+            2-step approval: Team Leader (Step 1) → Manager / HR Admin (Final). Click any type badge for balance.
+          </p>
         </div>
         <div className="flex items-center gap-2.5 flex-wrap">
-          {isDeptHead && (
+          {(isDeptHead || (user?.role === 'MANAGER' && user?.employeeId)) && (
             <Link to="/admin/my-leaves" className="btn-primary">
               <Plus className="h-4 w-4" /> Apply My Leave
             </Link>
           )}
           <select className="input w-auto" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
             <option value="">All Statuses</option>
-            <option value="PENDING">Pending</option>
+            <option value="PENDING">Pending (Step 1 · TL)</option>
+            <option value="PENDING_MANAGER">Awaiting Manager (Step 2)</option>
             <option value="APPROVED">Approved</option>
             <option value="REJECTED">Rejected</option>
           </select>
@@ -108,7 +115,7 @@ export function LeavesAdminPage() {
                   <th className="px-5 py-3">Employee ID</th>
                   <th className="px-5 py-3">Employee Name</th>
                   <th className="px-5 py-3">Type (click for balance)</th>
-                  <th className="px-5 py-3">Dates</th>
+                  <th className="px-5 py-3">Duration & Dates</th>
                   <th className="px-5 py-3">Days</th>
                   <th className="px-5 py-3">Reason</th>
                   <th className="px-5 py-3">Status</th>
@@ -120,6 +127,9 @@ export function LeavesAdminPage() {
                   const emp = empMap[l.internalEmployeeId];
                   const detailUrl = `/admin/employees/${encodeURIComponent(l.internalEmployeeId)}`;
                   const isTlReq = isTeamLeadRequest(l.internalEmployeeId);
+                  const canTlAct = !isManager && l.status === 'PENDING' && !isTlReq;
+                  const canMgrAct = isManager && (l.status === 'PENDING' || l.status === 'PENDING_MANAGER');
+                  const waitingMgrOnly = !isManager && (l.status === 'PENDING_MANAGER' || (l.status === 'PENDING' && isTlReq));
                   return (
                     <tr key={l.id} className="hover:bg-sky-50/40">
                       <td className="px-5 py-3 font-mono font-semibold text-cryo-700 whitespace-nowrap">
@@ -145,24 +155,56 @@ export function LeavesAdminPage() {
                           </Badge>
                         </button>
                       </td>
-                      <td className="px-5 py-3 whitespace-nowrap">{l.startDate} → {l.endDate}</td>
+                      <td className="px-5 py-3 whitespace-nowrap">
+                        {l.durationType === 'HALF_DAY' ? (
+                          <div>
+                            <span className="font-medium text-cryo-950">{l.startDate}</span>
+                            <span className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold text-amber-800">
+                              <Clock className="h-3 w-3" /> Half Day ({l.halfDayStartTime || '—'}–{l.halfDayEndTime || '—'})
+                            </span>
+                          </div>
+                        ) : (
+                          <div>
+                            <span>{l.startDate} → {l.endDate}</span>
+                            <span className="block text-[11px] text-slate-400">Full Day</span>
+                          </div>
+                        )}
+                      </td>
                       <td className="px-5 py-3">{l.totalDays}</td>
                       <td className="px-5 py-3 text-slate-600 max-w-xs truncate" title={l.reason}>{l.reason}</td>
-                      <td className="px-5 py-3"><StatusBadge value={l.status} /></td>
-                      <td className="px-5 py-3 text-right space-x-1.5 whitespace-nowrap">
-                        {l.status === 'PENDING' && (
-                          isTlReq && !isManager ? (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-medium text-cryo-800">
-                              <ShieldCheck className="h-3.5 w-3.5 text-sky-600" />
-                              Admin approval only
-                            </span>
-                          ) : (
-                            <>
-                              <button type="button" onClick={() => decide(l.id, true)} className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 transition"><Check className="h-3.5 w-3.5" /> Approve</button>
-                              <button type="button" onClick={() => decide(l.id, false)} className="inline-flex items-center gap-1 rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 transition"><X className="h-3.5 w-3.5" /> Reject</button>
-                            </>
-                          )
+                      <td className="px-5 py-3 whitespace-nowrap">
+                        <StatusBadge value={l.status} />
+                        {l.teamLeadApprovedByEmail && (l.status === 'PENDING_MANAGER' || l.status === 'APPROVED') && (
+                          <span className="block text-[10px] text-emerald-700 font-medium mt-0.5">
+                            TL ✓ {l.managerApprovedByEmail ? '· Mgr ✓' : ''}
+                          </span>
                         )}
+                      </td>
+                      <td className="px-5 py-3 text-right space-x-1.5 whitespace-nowrap">
+                        {waitingMgrOnly ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-medium text-cryo-800">
+                            <ShieldCheck className="h-3.5 w-3.5 text-sky-600" />
+                            Manager approval required
+                          </span>
+                        ) : canTlAct ? (
+                          <>
+                            <button type="button" onClick={() => decide(l.id, true, true)} className="inline-flex items-center gap-1 rounded-xl bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 transition">
+                              <Check className="h-3.5 w-3.5" /> Approve (Step 1)
+                            </button>
+                            <button type="button" onClick={() => decide(l.id, false, true)} className="inline-flex items-center gap-1 rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 transition">
+                              <X className="h-3.5 w-3.5" /> Reject
+                            </button>
+                          </>
+                        ) : canMgrAct ? (
+                          <>
+                            <button type="button" onClick={() => decide(l.id, true, false)} className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 transition">
+                              <Check className="h-3.5 w-3.5" /> {l.status === 'PENDING_MANAGER' ? 'Final Approve' : 'Approve'}
+                            </button>
+                            <button type="button" onClick={() => decide(l.id, false, false)} className="inline-flex items-center gap-1 rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 transition">
+                              <X className="h-3.5 w-3.5" /> Reject
+                            </button>
+                          </>
+                        ) : null}
                       </td>
                     </tr>
                   );

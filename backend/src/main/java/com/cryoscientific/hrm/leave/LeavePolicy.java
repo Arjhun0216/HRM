@@ -74,22 +74,25 @@ public final class LeavePolicy {
         double wfhUsed = 0, wfhPending = 0;
 
         for (LeaveRequest lr : empRequests) {
-            if (lr.getStatus() != LeaveRequest.Status.APPROVED && lr.getStatus() != LeaveRequest.Status.PENDING) {
+            if (lr.getStatus() != LeaveRequest.Status.APPROVED
+                    && lr.getStatus() != LeaveRequest.Status.PENDING
+                    && lr.getStatus() != LeaveRequest.Status.PENDING_MANAGER) {
                 continue;
             }
             if (lr.getStartDate() == null || lr.getEndDate() == null) {
                 continue;
             }
             boolean isApproved = lr.getStatus() == LeaveRequest.Status.APPROVED;
+            boolean isHalfDay = lr.getDurationType() == LeaveRequest.DurationType.HALF_DAY;
 
             if (lr.getLeaveType() == LeaveRequest.LeaveType.CASUAL) {
-                double overlap = overlapDays(lr.getStartDate(), lr.getEndDate(), monthStart, monthEnd);
+                double overlap = effectiveDays(lr, monthStart, monthEnd, isHalfDay);
                 if (isApproved) casualUsed += overlap; else casualPending += overlap;
             } else if (lr.getLeaveType() == LeaveRequest.LeaveType.SICK) {
-                double overlap = overlapDays(lr.getStartDate(), lr.getEndDate(), yrStart, yrEnd);
+                double overlap = effectiveDays(lr, yrStart, yrEnd, isHalfDay);
                 if (isApproved) sickUsed += overlap; else sickPending += overlap;
             } else if (lr.getLeaveType() == LeaveRequest.LeaveType.WFH) {
-                double overlap = overlapDays(lr.getStartDate(), lr.getEndDate(), wkStart, wkEnd);
+                double overlap = effectiveDays(lr, wkStart, wkEnd, isHalfDay);
                 if (isApproved) wfhUsed += overlap; else wfhPending += overlap;
             }
         }
@@ -152,6 +155,14 @@ public final class LeavePolicy {
         m.put("available", available);
         m.put("eligible", eligible);
         return m;
+    }
+
+    private static double effectiveDays(LeaveRequest lr, LocalDate winStart, LocalDate winEnd, boolean isHalfDay) {
+        double overlap = overlapDays(lr.getStartDate(), lr.getEndDate(), winStart, winEnd);
+        if (overlap <= 0) {
+            return 0;
+        }
+        return isHalfDay ? 0.5 : overlap;
     }
 
     public static double overlapDays(LocalDate aStart, LocalDate aEnd, LocalDate bStart, LocalDate bEnd) {

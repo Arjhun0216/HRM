@@ -314,7 +314,7 @@ public class DashboardController {
             }
         }
 
-        // Devices (Manager only)
+        // Devices (HR_ADMIN only — hidden from MANAGER and Team Leaders)
         List<Map<String, Object>> devices = List.of();
         if (actor == null || actor.role() == Role.HR_ADMIN) {
             Instant onlineThreshold = Instant.now().minus(Duration.ofMinutes(5));

@@ -61,12 +61,14 @@ export function StatusBadge({ value }) {
     ONLINE: 'green',
     LOGIN: 'green',
     PENDING: 'amber',
+    PENDING_MANAGER: 'cyan',
     HALF_DAY: 'amber',
     MISSING_PUNCH: 'amber',
     ON_NOTICE: 'amber',
     UNLINKED: 'amber',
     ON_LEAVE: 'blue',
     DEPARTMENT_HEAD: 'cyan',
+    MANAGER: 'indigo',
     HR_ADMIN: 'indigo',
     WEEK_OFF: 'slate',
     INACTIVE: 'slate',
@@ -76,7 +78,14 @@ export function StatusBadge({ value }) {
     OFFLINE: 'red',
     LOGOUT: 'blue',
   };
-  const label = value === 'HR_ADMIN' ? 'MANAGER' : value === 'DEPARTMENT_HEAD' ? 'TEAM LEAD' : (value || '-');
+  const labelMap = {
+    HR_ADMIN: 'HR ADMIN',
+    MANAGER: 'MANAGER',
+    DEPARTMENT_HEAD: 'TEAM LEAD',
+    PENDING: 'PENDING TL',
+    PENDING_MANAGER: 'AWAITING MANAGER',
+  };
+  const label = labelMap[value] || value || '-';
   return <Badge tone={map[value] || 'slate'}>{label}</Badge>;
 }
 

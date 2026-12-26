@@ -128,11 +128,11 @@ public class DepartmentService {
     }
 
     /**
-     * Returns Optional.empty() for HR_ADMIN (Manager — unrestricted access to all departments),
+     * Returns Optional.empty() for HR_ADMIN and MANAGER (unrestricted access to all departments & records),
      * or Optional.of(setOfDeptIds) for DEPARTMENT_HEAD (scoped strictly to the departments they lead).
      */
     public Optional<Set<String>> resolveScopedDepartmentIds(UserPrincipal actor) {
-        if (actor == null || actor.role() == Role.HR_ADMIN) {
+        if (actor == null || actor.role() == Role.HR_ADMIN || actor.role() == Role.MANAGER) {
             return Optional.empty();
         }
         if (actor.role() == Role.DEPARTMENT_HEAD) {

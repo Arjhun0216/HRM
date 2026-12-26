@@ -5,6 +5,7 @@ import { WifiOff } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider, useToast } from './context/ToastContext';
 import { isNativeAndroid } from './native/capacitorInit';
+import { setupPushNotifications } from './native/pushNotifications';
 import { FullLoader } from './components/Ui';
 import { AppLayout } from './layouts/AppLayout';
 import { LoginPage } from './pages/LoginPage';
@@ -24,7 +25,7 @@ import { EmployeeLeavesPage } from './pages/employee/EmployeeLeavesPage';
 import { ChangePasswordPage } from './pages/employee/ChangePasswordPage';
 
 function isAdminPortalRole(role) {
-  return role === 'HR_ADMIN' || role === 'DEPARTMENT_HEAD';
+  return role === 'HR_ADMIN' || role === 'MANAGER' || role === 'DEPARTMENT_HEAD';
 }
 
 function RequireRoles({ roles }) {
@@ -130,6 +131,39 @@ function AndroidBackHandler() {
   return null;
 }
 
+function PushNotificationHandler() {
+  const { user, isAuthenticated } = useAuth();
+  const { showToast } = useToast();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!isNativeAndroid() || !isAuthenticated || !user) return undefined;
+
+    let cleanup = () => {};
+    let cancelled = false;
+
+    setupPushNotifications({
+      onForegroundNotification: (notification) => {
+        const msg = [notification?.title, notification?.body].filter(Boolean).join(': ');
+        if (msg) showToast(msg, 'info');
+      },
+      onNotificationTap: (route) => {
+        navigate(route);
+      },
+    }).then((fn) => {
+      if (cancelled) fn();
+      else cleanup = fn;
+    });
+
+    return () => {
+      cancelled = true;
+      cleanup();
+    };
+  }, [isAuthenticated, user?.id, navigate, showToast]);
+
+  return null;
+}
+
 export default function App() {
   return (
     <ToastProvider>
@@ -137,12 +171,13 @@ export default function App() {
         <OfflineBanner />
         <BrowserRouter>
           <AndroidBackHandler />
+          <PushNotificationHandler />
           <Routes>
             <Route path="/" element={<HomeRedirect />} />
             <Route path="/login" element={<LoginPage />} />
 
-            {/* Manager (HR_ADMIN) & Department Head portal */}
-            <Route element={<RequireRoles roles={['HR_ADMIN', 'DEPARTMENT_HEAD']} />}>
+            {/* HR Admin, Manager & Department Head portal */}
+            <Route element={<RequireRoles roles={['HR_ADMIN', 'MANAGER', 'DEPARTMENT_HEAD']} />}>
               <Route path="/admin" element={<AppLayout variant="admin" />}>
                 <Route index element={<AdminDashboardPage />} />
                 <Route path="employees" element={<EmployeesPage />} />
@@ -151,11 +186,11 @@ export default function App() {
                 <Route path="departments/:id" element={<DepartmentDetailPage />} />
                 <Route path="attendance" element={<AttendancePage />} />
                 <Route path="leaves" element={<LeavesAdminPage />} />
-                {/* Team Leader self-service leave application (Admin approval only) */}
-                <Route element={<RequireRoles roles={['DEPARTMENT_HEAD']} />}>
+                {/* Team Leader & Manager self-service leave application */}
+                <Route element={<RequireRoles roles={['DEPARTMENT_HEAD', 'MANAGER']} />}>
                   <Route path="my-leaves" element={<EmployeeLeavesPage />} />
                 </Route>
-                {/* Manager-only system pages */}
+                {/* HR Admin-only system pages (hidden from Manager & Team Leaders) */}
                 <Route element={<RequireRoles roles={['HR_ADMIN']} />}>
                   <Route path="biometric" element={<BiometricPage />} />
                   <Route path="machine-logs" element={<MachineLogsPage />} />

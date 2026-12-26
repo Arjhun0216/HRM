@@ -1,10 +1,20 @@
 import React, { useEffect, useState } from 'react';
-import { CalendarDays, Plus, Info } from 'lucide-react';
+import { CalendarDays, Plus, Info, Clock } from 'lucide-react';
 import { leaveApi } from '../../api/services';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
 import { getErrorMessage } from '../../api/client';
 import { Modal, PageLoader, EmptyState, StatusBadge, Badge } from '../../components/Ui';
+
+const EMPTY_FORM = {
+  leaveType: 'CASUAL',
+  durationType: 'FULL_DAY',
+  startDate: '',
+  endDate: '',
+  halfDayStartTime: '09:30',
+  halfDayEndTime: '13:30',
+  reason: '',
+};
 
 export function EmployeeLeavesPage() {
   const [leaves, setLeaves] = useState([]);
@@ -12,7 +22,7 @@ export function EmployeeLeavesPage() {
   const [modalSummary, setModalSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ leaveType: 'CASUAL', startDate: '', endDate: '', reason: '' });
+  const [form, setForm] = useState(EMPTY_FORM);
   const { showToast } = useToast();
   const { isDeptHead } = useAuth();
 
@@ -32,7 +42,7 @@ export function EmployeeLeavesPage() {
 
   useEffect(() => { load(); }, []);
 
-  // Refresh available balance dynamically when user picks a start date (handles March–Feb year & weekly WFH)
+  // Refresh available balance dynamically when user picks a start date (handles monthly/yearly/weekly cycles)
   useEffect(() => {
     if (!open || !form.startDate) return;
     leaveApi.mySummary(form.startDate).then(setModalSummary).catch(() => {});
@@ -40,16 +50,25 @@ export function EmployeeLeavesPage() {
 
   async function handleApply(e) {
     e.preventDefault();
+    const isHalf = form.durationType === 'HALF_DAY';
     try {
-      await leaveApi.apply(form);
+      await leaveApi.apply({
+        leaveType: form.leaveType,
+        durationType: form.durationType,
+        startDate: form.startDate,
+        endDate: isHalf ? form.startDate : form.endDate,
+        halfDayStartTime: isHalf ? form.halfDayStartTime : null,
+        halfDayEndTime: isHalf ? form.halfDayEndTime : null,
+        reason: form.reason,
+      });
       showToast(
         isDeptHead
-          ? 'Leave request submitted to Admin for approval.'
-          : 'Leave request submitted to Team Leader & Manager.',
+          ? 'Leave request submitted to Manager & Admin for approval.'
+          : 'Leave request submitted (Step 1: Team Leader → Step 2: Manager).',
         'success',
       );
       setOpen(false);
-      setForm({ leaveType: 'CASUAL', startDate: '', endDate: '', reason: '' });
+      setForm(EMPTY_FORM);
       load();
     } catch (err) {
       showToast(getErrorMessage(err), 'error');
@@ -59,6 +78,7 @@ export function EmployeeLeavesPage() {
   const balances = summary?.balances || [];
   const activeBalances = modalSummary?.balances || balances;
   const selectedBal = activeBalances.find((b) => b.leaveType === form.leaveType);
+  const isHalfDay = form.durationType === 'HALF_DAY';
 
   return (
     <div className="space-y-6">
@@ -68,7 +88,7 @@ export function EmployeeLeavesPage() {
           <p className="text-sm text-slate-500">
             Leave Year: <strong>{summary?.leaveYearLabel || 'Mar–Feb'}</strong> ({summary?.leaveYearStart} to {summary?.leaveYearEnd})
             {summary?.employeeCategory === 'TRAINEE_INTERN' ? ' · Trainee / Intern Policy' : ' · Full-Time Policy'}
-            {isDeptHead ? ' · Approved by Admin only' : ''}
+            {isDeptHead ? ' · Approved by Manager / Admin' : ' · 2-step approval (Team Leader → Manager)'}
           </p>
         </div>
         <button type="button" onClick={() => { setModalSummary(summary); setOpen(true); }} className="btn-primary">
@@ -113,6 +133,7 @@ export function EmployeeLeavesPage() {
                   <thead className="table-head">
                     <tr>
                       <th className="px-5 py-3">Type</th>
+                      <th className="px-5 py-3">Duration</th>
                       <th className="px-5 py-3">Dates</th>
                       <th className="px-5 py-3">Days</th>
                       <th className="px-5 py-3">Reason</th>
@@ -124,10 +145,26 @@ export function EmployeeLeavesPage() {
                     {leaves.map((l) => (
                       <tr key={l.id} className="hover:bg-sky-50/40">
                         <td className="px-5 py-3"><Badge tone={l.leaveType === 'WFH' || l.leaveType === 'OD' ? 'cyan' : 'blue'}>{l.leaveType}</Badge></td>
-                        <td className="px-5 py-3 whitespace-nowrap">{l.startDate} → {l.endDate}</td>
+                        <td className="px-5 py-3 whitespace-nowrap text-xs font-medium text-cryo-900">
+                          {l.durationType === 'HALF_DAY' ? (
+                            <span className="inline-flex items-center gap-1 rounded-lg bg-amber-50 border border-amber-200 px-2 py-0.5 text-amber-900">
+                              <Clock className="h-3 w-3" /> Half Day ({l.halfDayStartTime || '—'}–{l.halfDayEndTime || '—'})
+                            </span>
+                          ) : (
+                            'Full Day'
+                          )}
+                        </td>
+                        <td className="px-5 py-3 whitespace-nowrap">
+                          {l.durationType === 'HALF_DAY' ? l.startDate : `${l.startDate} → ${l.endDate}`}
+                        </td>
                         <td className="px-5 py-3">{l.totalDays}</td>
                         <td className="px-5 py-3 text-slate-600">{l.reason}</td>
-                        <td className="px-5 py-3"><StatusBadge value={l.status} /></td>
+                        <td className="px-5 py-3 whitespace-nowrap">
+                          <StatusBadge value={l.status} />
+                          {l.teamLeadApprovedByEmail && l.status === 'PENDING_MANAGER' && (
+                            <span className="block text-[10px] text-emerald-700 font-medium mt-0.5">TL Approved ✓</span>
+                          )}
+                        </td>
                         <td className="px-5 py-3 text-xs text-slate-500">{l.reviewNote || '—'}</td>
                       </tr>
                     ))}
@@ -153,6 +190,80 @@ export function EmployeeLeavesPage() {
             </select>
           </div>
 
+          {/* Full Day / Half Day Duration Selector */}
+          <div>
+            <label className="block text-sm font-medium text-cryo-900 mb-1.5">Leave Duration</label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setForm({ ...form, durationType: 'FULL_DAY' })}
+                className={`rounded-xl border px-3 py-2 text-sm font-semibold transition ${
+                  !isHalfDay
+                    ? 'border-sky-500 bg-sky-50 text-cryo-900 ring-1 ring-sky-400'
+                    : 'border-sky-200 bg-white text-slate-600 hover:bg-sky-50/50'
+                }`}
+              >
+                Full Day
+              </button>
+              <button
+                type="button"
+                onClick={() => setForm({ ...form, durationType: 'HALF_DAY', endDate: form.startDate })}
+                className={`rounded-xl border px-3 py-2 text-sm font-semibold transition ${
+                  isHalfDay
+                    ? 'border-sky-500 bg-sky-50 text-cryo-900 ring-1 ring-sky-400'
+                    : 'border-sky-200 bg-white text-slate-600 hover:bg-sky-50/50'
+                }`}
+              >
+                Half Day (0.5 day)
+              </button>
+            </div>
+          </div>
+
+          {/* Half-Day Timing Inputs + Quick Presets */}
+          {isHalfDay && (
+            <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-cryo-900">Quick session:</span>
+                <button
+                  type="button"
+                  onClick={() => setForm({ ...form, halfDayStartTime: '09:30', halfDayEndTime: '13:30' })}
+                  className="rounded-full border border-sky-200 bg-white px-2.5 py-1 text-xs font-medium text-cryo-800 hover:bg-sky-100"
+                >
+                  Morning (09:30 – 13:30)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setForm({ ...form, halfDayStartTime: '14:00', halfDayEndTime: '18:00' })}
+                  className="rounded-full border border-sky-200 bg-white px-2.5 py-1 text-xs font-medium text-cryo-800 hover:bg-sky-100"
+                >
+                  Afternoon (14:00 – 18:00)
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">From Time</label>
+                  <input
+                    type="time"
+                    required
+                    className="input"
+                    value={form.halfDayStartTime}
+                    onChange={(e) => setForm({ ...form, halfDayStartTime: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">To Time</label>
+                  <input
+                    type="time"
+                    required
+                    className="input"
+                    value={form.halfDayEndTime}
+                    onChange={(e) => setForm({ ...form, halfDayEndTime: e.target.value })}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Live Available Leave Banner for selected leave type */}
           {selectedBal && (
             <div className={`rounded-xl border px-4 py-3 text-xs flex items-start gap-2.5 ${
@@ -166,7 +277,7 @@ export function EmployeeLeavesPage() {
               <div>
                 <p className="font-semibold">
                   {selectedBal.leaveType === 'OD'
-                    ? 'On Duty (OD) is counted as PRESENT once approved (no yearly quota limit).'
+                    ? 'On Duty (OD) is counted as PRESENT once approved (no quota limit).'
                     : selectedBal.eligible
                       ? `Available ${selectedBal.label}: ${selectedBal.available} day(s) left out of ${selectedBal.allocated}`
                       : `${selectedBal.label} is not eligible for Trainee / Intern accounts.`}
@@ -180,14 +291,34 @@ export function EmployeeLeavesPage() {
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-3">
-            <div><label className="block text-sm font-medium text-slate-700 mb-1">Start Date</label>
-              <input type="date" required className="input" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} /></div>
-            <div><label className="block text-sm font-medium text-slate-700 mb-1">End Date</label>
-              <input type="date" required className="input" value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} /></div>
+          <div className={`grid gap-3 ${isHalfDay ? 'grid-cols-1' : 'grid-cols-2'}`}>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">{isHalfDay ? 'Date' : 'Start Date'}</label>
+              <input
+                type="date"
+                required
+                className="input"
+                value={form.startDate}
+                onChange={(e) => setForm({ ...form, startDate: e.target.value, endDate: isHalfDay ? e.target.value : form.endDate })}
+              />
+            </div>
+            {!isHalfDay && (
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">End Date</label>
+                <input
+                  type="date"
+                  required
+                  className="input"
+                  value={form.endDate}
+                  onChange={(e) => setForm({ ...form, endDate: e.target.value })}
+                />
+              </div>
+            )}
           </div>
-          <div><label className="block text-sm font-medium text-slate-700 mb-1">Reason</label>
-            <textarea required rows={3} className="input" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} /></div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Reason</label>
+            <textarea required rows={3} className="input" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
+          </div>
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setOpen(false)} className="btn-secondary">Cancel</button>
             <button type="submit" disabled={selectedBal && !selectedBal.eligible} className="btn-primary">Submit Request</button>

@@ -23,7 +23,7 @@ export function LoginPage() {
     try {
       const user = await login(identifier.trim(), password);
       showToast(`Signed in as ${user.username}.`, 'success');
-      const target = (user.role === 'HR_ADMIN' || user.role === 'DEPARTMENT_HEAD') ? '/admin' : '/employee';
+      const target = (user.role === 'HR_ADMIN' || user.role === 'MANAGER' || user.role === 'DEPARTMENT_HEAD') ? '/admin' : '/employee';
       navigate(target, { replace: true });
     } catch (err) {
       setError(getErrorMessage(err, 'Invalid username/email or password.'));
