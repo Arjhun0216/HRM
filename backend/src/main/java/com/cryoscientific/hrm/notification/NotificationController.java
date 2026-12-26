@@ -6,6 +6,7 @@ import com.cryoscientific.hrm.employee.EmployeeRepository;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -14,6 +15,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+@Slf4j
 @RestController
 @RequiredArgsConstructor
 public class NotificationController {
@@ -56,6 +58,8 @@ public class NotificationController {
         dt.setPlatform(req.platform() != null && !req.platform().isBlank() ? req.platform().trim() : "android");
         dt.setUpdatedAt(Instant.now());
         deviceTokenRepository.save(dt);
+        log.info("[PUSH] Registered device token for user={} empId={} role={} deptId={} (firebaseEnabled={})",
+                principal.username(), principal.employeeId(), principal.role(), deptId, pushNotificationService.isEnabled());
 
         return Map.of("registered", true, "pushEnabled", pushNotificationService.isEnabled());
     }
@@ -76,6 +80,7 @@ public class NotificationController {
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("firebaseConfigured", pushNotificationService.isEnabled());
         res.put("registeredDevices", deviceTokenRepository.count());
+        res.put("lastError", pushNotificationService.getLastError());
         return res;
     }
 

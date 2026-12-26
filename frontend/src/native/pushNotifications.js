@@ -37,7 +37,7 @@ export async function setupPushNotifications({ onForegroundNotification, onNotif
 
     // Request POST_NOTIFICATIONS runtime permission (Android 13+)
     let perm = await PushNotifications.checkPermissions();
-    if (perm.receive === 'prompt') {
+    if (perm.receive !== 'granted') {
       perm = await PushNotifications.requestPermissions();
     }
     if (perm.receive !== 'granted') {
@@ -58,8 +58,8 @@ export async function setupPushNotifications({ onForegroundNotification, onNotif
     );
 
     listenerHandles.push(
-      await PushNotifications.addListener('registrationError', () => {
-        // Safely ignore when google-services.json is not yet added during local testing
+      await PushNotifications.addListener('registrationError', (err) => {
+        console.warn('[PUSH] FCM registration error:', JSON.stringify(err));
       }),
     );
 

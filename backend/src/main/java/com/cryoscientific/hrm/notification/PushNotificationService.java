@@ -53,6 +53,7 @@ public class PushNotificationService {
 
     private volatile boolean initialized = false;
     private volatile boolean enabled = false;
+    private volatile String lastError = null;
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "cryohrm-fcm");
@@ -76,6 +77,7 @@ public class PushNotificationService {
             if (credBytes == null || credBytes.length == 0) {
                 log.info("[PUSH] Firebase credentials not set; push notifications are disabled until configured.");
                 enabled = false;
+                lastError = "FIREBASE_SERVICE_ACCOUNT_BASE64 / FIREBASE_SERVICE_ACCOUNT_JSON env var is empty.";
                 return;
             }
             GoogleCredentials credentials = GoogleCredentials.fromStream(new ByteArrayInputStream(credBytes));
@@ -84,15 +86,21 @@ public class PushNotificationService {
                     .build();
             FirebaseApp.initializeApp(options);
             enabled = true;
+            lastError = null;
             log.info("[PUSH] Firebase Cloud Messaging initialized successfully.");
         } catch (Exception ex) {
             enabled = false;
-            log.warn("[PUSH] Failed to initialize Firebase Admin SDK: {}", ex.getMessage());
+            lastError = ex.getClass().getSimpleName() + ": " + ex.getMessage();
+            log.warn("[PUSH] Failed to initialize Firebase Admin SDK: {}", lastError);
         }
     }
 
     public boolean isEnabled() {
         return enabled;
+    }
+
+    public String getLastError() {
+        return lastError;
     }
 
     /**
@@ -260,11 +268,21 @@ public class PushNotificationService {
     }
 
     private void sendAsync(Collection<String> tokens, String title, String body, String route, Map<String, String> extraData) {
-        if (!enabled || tokens == null || tokens.isEmpty()) {
+        int count = tokens == null ? 0 : tokens.size();
+        if (!enabled) {
+            log.warn("[PUSH] Skipped '{}': Firebase is NOT enabled (lastError={}).", title, lastError);
+            return;
+        }
+        if (count == 0) {
+            log.info("[PUSH] Skipped '{}': 0 registered Android device tokens matched recipient(s).", title);
             return;
         }
         List<String> copy = new ArrayList<>(tokens);
-        executor.submit(() -> sendBatch(copy, title, body, route, extraData));
+        log.info("[PUSH] Queueing '{}' to {} device token(s).", title, copy.size());
+        executor.submit(() -> {
+            int delivered = sendBatch(copy, title, body, route, extraData);
+            log.info("[PUSH] Delivered {}/{} notification(s) for '{}'.", delivered, copy.size(), title);
+        });
     }
 
     private int sendBatch(Collection<String> tokens, String title, String body, String route, Map<String, String> extraData) {
@@ -314,7 +332,8 @@ public class PushNotificationService {
 
     private byte[] resolveCredentialBytes() {
         if (serviceAccountBase64 != null && !serviceAccountBase64.isBlank()) {
-            return Base64.getDecoder().decode(serviceAccountBase64.trim());
+            // MIME decoder safely ignores any accidental newlines/spaces pasted into Render env vars
+            return Base64.getMimeDecoder().decode(serviceAccountBase64.trim());
         }
         if (serviceAccountJson != null && !serviceAccountJson.isBlank()) {
             return serviceAccountJson.trim().getBytes(StandardCharsets.UTF_8);
